@@ -51,12 +51,6 @@ struct NeGimbalControlRef_t
   // 拍摄时间，用于可视化对齐
   std::chrono::steady_clock::time_point cap_stamp;
 
-  // 目标预测后时间
-  // std::chrono::steady_clock::time_point target_predicted_stamp;
-
-  // 云台预测后时间
-  // std::chrono::steady_clock::time_point gimbal_predicted_stamp;
-
   // 控制时间：期望的云台位姿是哪个时间点的
   std::chrono::steady_clock::time_point control_stamp;
 
@@ -75,20 +69,20 @@ struct NeGimbalControlRef_t
   // 保存一些数据，用于可视化调试
   struct debug_t
   {
-    // 选板的装甲板pose x y z yaw
-    Eigen::Vector4d     target_armor_xyzy;
-    std::vector<double> yaw_local_traj;
-    std::vector<double> pitch_local_traj;
+    double step; // 预测步长
 
-    // 当前的pitch yaw 目标值
-    double aim_yaw = 0.0;
-    double aim_yaw_v = 0.0;
-    double aim_pitch = 0.0;
-    double aim_pitch_v = 0.0;
+    // MPC规划后局部轨迹：位置速度，yaw pitch
+    std::vector<Eigen::Vector4d> traj_after_mpc_yp;
+    // MPC规划前局部轨迹：位置速度，yaw pitch
+    std::vector<Eigen::Vector4d> traj_befor_mpc_yp;
 
-    // 当前预测的IMU数据（为统一接口这样写，只有四元数和角速度有效，加速度无效
-    // 接收时间戳不变
-    interfaces::NeImuData_t predicted_imu_data;
+    // 落点预测信息
+    Eigen::Vector3d desired_impact_point;   // 期望落点（不考虑云台能力）
+    Eigen::Vector3d planned_impact_point;   // 规划落点（考虑云台能力）
+    Eigen::Vector3d predicted_impact_point; // 预测落点（IMU状态预测后计算落点）
+
+    // IMU数据
+    interfaces::NeImuData_t predicted_imu_data; // 状态预测后的IMU数据
   } debug;
 };
 

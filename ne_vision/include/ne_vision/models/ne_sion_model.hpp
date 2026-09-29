@@ -156,9 +156,8 @@ class NeSionAimPredictor : public interfaces::NeAimPredictorBase
 {
 public:
   NeSionAimPredictor(std::chrono::steady_clock::time_point cap_stamp,
-                     std::chrono::steady_clock::time_point imu_stamp,
                      const NeSionState_t&                  state)
-      : interfaces::NeAimPredictorBase(cap_stamp, imu_stamp), state_(state),
+      : interfaces::NeAimPredictorBase(cap_stamp, cap_stamp), state_(state),
         is_init_predicted_(false)
   {
   }
@@ -168,7 +167,7 @@ public:
   /**
    * @brief 初始化预测器（包含全量积分运算等准备工作）
    */
-  void Init() override;
+  bool Init() override;
 
   /**
    * @brief 在预测窗口执行状态转移和视线解算
@@ -213,6 +212,7 @@ public:
 
   NeSionState_t GetState() const
   {
+    // 获取当前状态，如果当前未确定是哪个假设模型，就取第一个作为默认
     return models_.at(current_model_idx_ >= 0 ? current_model_idx_ : 0)
         .esikf_data.x;
   }

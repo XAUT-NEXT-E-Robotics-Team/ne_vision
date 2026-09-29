@@ -1,16 +1,50 @@
+///////////////////////////////////////////////////////////
+//                                                       //
+//                        .                 .:-:         //
+//                       :-:              :-::           //
+//                      -----          .:---.            //
+//                    .-------.     .:-----:             //
+//                   :---------. .:-------.              //
+//                  :--------------------.               //
+//                ---------------------                  //
+//               .-------:. :---------:                  //
+//              :-----:.     .-------.                   //
+//             .:---:         .-----.                    //
+//            .:-:.             :-:                      //
+//          .-:.                 .                       //
+//         .:                                            //
+//                                                       //
+//    ███╗   ██╗███████╗██╗  ██╗████████╗    ███████╗    //
+//    ████╗  ██║██╔════╝╚██╗██╔╝╚══██╔══╝    ██╔════╝    //
+//    ██╔██╗ ██║█████╗   ╚███╔╝    ██║       █████╗      //
+//    ██║╚██╗██║██╔══╝   ██╔██╗    ██║       ██╔══╝      //
+//    ██║ ╚████║███████╗██╔╝ ██╗   ██║       ███████╗    //
+//    ╚═╝  ╚═══╝╚══════╝╚═╝  ╚═╝   ╚═╝       ╚══════╝    //
+//                                                       //
+///////////////////////////////////////////////////////////
+//                                                       //
+// Copyright (c) 2026 XAUT NEXT-E. All Rights Reserved.  //
+// Author: ziyedeyuu@163.com (Zhaoyu Chen)               //
+// License: GPL License                                  //
+//                                                       //
+///////////////////////////////////////////////////////////
+
+// Description:
+//
+
+#include <chrono>
+#include <string>
+
 #include "ne_vision/tracker/ne_tracker_3d.hpp"
 #include "ne_vision/models/ne_sion_model.hpp"
 #include "ne_vision/utils/ne_debug.hpp"
 #include "ne_vision/utils/ne_log.hpp"
 #include "ne_vision/ne_channals.hpp"
-#include <chrono>
-#include <string>
 
+// 不同类型的车用不同类型的模型来跟踪，这些宏定义用来判断
 #define IS_SION_MODEL(aim_str)                                                 \
   (aim_str == "1" || aim_str == "2" || aim_str == "3" || aim_str == "4" ||     \
    aim_str == "7")
-
-// 其他模型
 
 namespace ne_vision
 {
@@ -124,16 +158,10 @@ DO_NORMAL_TRACKING:
         aim_state_o.debug.model_omega = state.omega;
       }
 
-      // 获取并提取这期间的IMU数据
-      auto imu_history = imu_data_c_sPtr_->GetDataSince(
-          armors_3d_i_.cap_stamp,
-          [](const interfaces::NeImuData_t& imu) { return imu.receive_stamp; });
-
-      auto newest_imu = imu_history.empty() ? imu_data_i_ : imu_history.back();
-
-      // 将cap_stamp处的状态后推到imu_received_stamp（还不是当前时间）
+      // Init() 会将 cap_stamp 处的状态积分到可用的最新 IMU 时间。
+      // 注意：需要在planner里调用Init()，不是这里
       aim_state_o.aim_predictor = std::make_shared<sion::NeSionAimPredictor>(
-          armors_3d_i_.cap_stamp, newest_imu.receive_stamp, sion.GetState());
+          armors_3d_i_.cap_stamp, sion.GetState());
 
       // 目标存在
       aim_state_o.has_target = true;

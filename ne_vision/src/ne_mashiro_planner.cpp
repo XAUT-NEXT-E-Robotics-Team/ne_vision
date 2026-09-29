@@ -179,14 +179,6 @@ void NeMashiroPlanner::Plan()
     NV_WARN("Waiting for robot state...");
   }
 
-  // 读取IMU并转换
-  interfaces::NeImuData_t current_imu;
-  if (!NV_CHANNELS.imu_data_sPtr()->Receive(current_imu))
-  {
-    NV_WARN("Waiting for IMU data...");
-    return;
-  }
-
   // 创建消息，并填写最基本的内容
   interfaces::NeGimbalControlRef_t gimbal_control_ref_o;
   gimbal_control_ref_o.cap_stamp = aim_state_i.cap_stamp;
@@ -214,9 +206,19 @@ void NeMashiroPlanner::Plan()
   }
 
   // 初始化即进行进行预测，将时间从cap_stamp推到最新IMU时间（不是当前时间）
-  aim_state_i.aim_predictor->Init();
+  // 这里会更新预测器内部的IMU时间戳记录
+  if (!aim_state_i.aim_predictor->Init())
+  {
+    // 虽然是异常情况，也不要停止发消息
+    NV_WARN("Aim predictor initialization failed");
+    NV_CHANNELS.gimbal_control_ref_sPtr()->Transmit(gimbal_control_ref_o);
+    return;
+  }
 
-  // 1. 基础预测时间，就是 现在时间-最新IMU + 该任务执行时间 + 额外预测时间
+  // 时序说明：见文档
+
+  // 1. 基础预测时间 = 假设弹丸能够瞬间到达，需要预测的时间
+  //    = 现在时间 - 最新IMU + 该任务执行时间 + 额外预测时间
   // TODO: 该任务执行时间是否需要考虑
   double imu_to_new_time =
       std::chrono::duration<double>(std::chrono::steady_clock::now() -
@@ -224,26 +226,14 @@ void NeMashiroPlanner::Plan()
           .count();
   double base_dt = imu_to_new_time + params_.additional_predict_time;
 
-  // 2. 填时间
-  // gimbal_control_ref_o.gimbal_predicted_stamp =
-  //     aim_state_i.aim_predictor->GetImuStamp() +
-  //     std::chrono::duration_cast<std::chrono::milliseconds>(
-  //         std::chrono::duration<double>(params_.additional_predict_time));
-  // 控制时间为有IMU预测时间（IMU最新当前时间）+ 额外时间  +
-  // 一个步长（MPC轨迹的最近值）
-  gimbal_control_ref_o.control_stamp =
-      aim_state_i.aim_predictor->GetImuStamp() +
-      std::chrono::duration_cast<std::chrono::milliseconds>(
-          std::chrono::duration<double>(base_dt + params_.step));
-
-  // 3. 由于控制延迟，预测云台初始状态
-
-  // 预测 additional_predict_time
-  // 时间后的云台状态，该状态作为MPC规划器的初始状态。
+  // 3. 云台状态预测：
+  //    我们只知道当前最新的imu状态，这不等于控制指令执行时云台的实际状态。
+  //    我们需要从最新imu时间 -> 指令执行时云台状态
+  //    该云台状态作为MPC的初始状态，进行预测
+  auto current_imu = aim_state_i.aim_predictor->GetNewestImuData();
   interfaces::NeImuData_t predicted_imu = current_imu;
   predicted_imu.quat =
-      predicted_imu.quat *
-      math::So3Exp(current_imu.gyro * params_.additional_predict_time);
+      predicted_imu.quat * math::So3Exp(current_imu.gyro * base_dt);
   double pred_gimbal_yaw = math::QuaternionToYaw(predicted_imu.quat);
   double pred_gimbal_pitch = math::QuaternionToPitch(predicted_imu.quat);
   // 预测结果存为调试
@@ -270,20 +260,20 @@ void NeMashiroPlanner::Plan()
   {
     double extra_dt = base_dt + i * params_.step;
 
-    Eigen::Array4d target_xzyyaw;
-    target_xzyyaw.setZero();
+    Eigen::Array4d target_xyzyaw;
+    target_xyzyaw.setZero();
     Eigen::Array4d target_angle_and_angular_v;
     target_angle_and_angular_v.setZero();
     predictTargetPose(aim_state_i.aim_predictor,
                       extra_dt,
                       current_imu,
-                      target_xzyyaw,
+                      target_xyzyaw,
                       target_angle_and_angular_v);
 
     // 将第一次的预测结果保存下来，用来可视化选板
     if (i == 0)
     {
-      gimbal_control_ref_o.debug.target_armor_xyzy = target_xzyyaw;
+      gimbal_control_ref_o.debug.target_armor_xyzy = target_xyzyaw;
       gimbal_control_ref_o.debug.aim_yaw = target_angle_and_angular_v(0);
       gimbal_control_ref_o.debug.aim_pitch = target_angle_and_angular_v(1);
       gimbal_control_ref_o.debug.aim_yaw_v = target_angle_and_angular_v(2);
@@ -330,7 +320,7 @@ void NeMashiroPlanner::predictTargetPose(
     const std::shared_ptr<interfaces::NeAimPredictorBase>& predictor,
     double                                                 extra_dt,
     const interfaces::NeImuData_t&                         imu_data,
-    Eigen::Array4d&                                        target_xzyyaw_out,
+    Eigen::Array4d&                                        target_xyzyaw_out,
     Eigen::Array4d& target_angle_and_angular_v_out)
 {
   if (!predictor)
@@ -375,8 +365,8 @@ void NeMashiroPlanner::predictTargetPose(
   double          pitch = 0.0;
   calculatePose(extra_dt, target_pos, target_vel, yaw, pitch);
 
-  // 输出顺序: [x, z, y, yaw]
-  target_xzyyaw_out << target_pos.x(), target_pos.z(), target_pos.y(), yaw;
+  // 输出顺序: [x, y, z, yaw]
+  target_xyzyaw_out << target_pos.x(), target_pos.y(), target_pos.z(), yaw;
 
   double distance2 =
       target_pos.x() * target_pos.x() + target_pos.y() * target_pos.y();

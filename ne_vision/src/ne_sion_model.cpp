@@ -53,17 +53,25 @@ namespace sion
 
 /* === AIM PREDICTOR 用来后续规划器预测 === */
 
-void NeSionAimPredictor::Init()
+bool NeSionAimPredictor::Init()
 {
   if (is_init_predicted_)
-    return;
+    return true;
 
-  auto current_stamp = GetCapStamp();
+  const auto cap_stamp = GetCapStamp();
 
   // 使用NV_CHANNELS直接获取所需的IMU历史数据
   auto imu_history = NV_CHANNELS.imu_data_sPtr()->GetDataSince(
-      current_stamp,
+      cap_stamp,
       [](const interfaces::NeImuData_t& imu) { return imu.receive_stamp; });
+
+  if (imu_history.empty())
+  {
+    NV_WARN("Aim predictor initialized with no IMU frames since cap_stamp!");
+    return false;
+  }
+
+  auto current_stamp = cap_stamp;
 
   // 使用所有的有效IMU历史帧进行高频全量积分，剥离滞后的延迟
   for (const auto& imu : imu_history)
@@ -91,8 +99,11 @@ void NeSionAimPredictor::Init()
 
   is_init_predicted_ = true;
 
-  // 这一个很重要
-  imu_stamp_ = current_stamp;
+  auto imu_data = imu_history.back();
+  imu_data.receive_stamp = current_stamp; // 更新为最新的IMU时间戳
+
+  UpdateNewestImuData(imu_data); // 更新最新IMU数据
+  return true;
 }
 
 void NeSionAimPredictor::Predict(double                         dt,

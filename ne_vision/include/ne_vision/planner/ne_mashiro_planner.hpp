@@ -70,7 +70,7 @@ private:
       const std::shared_ptr<interfaces::NeAimPredictorBase>& predictor,
       double                                                 extra_dt,
       const interfaces::NeImuData_t&                         imu_data,
-      Eigen::Array4d&                                        target_xzyyaw_out,
+      Eigen::Array4d&                                        target_xyzyaw_out,
       Eigen::Array4d& target_angle_and_angular_v_out);
 
   TinySolver* solver_ptr_;
