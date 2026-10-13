@@ -1,346 +1,428 @@
-///////////////////////////////////////////////////////////
-//                                                       //
-//                        .                 .:-:         //
-//                       :-:              :-::           //
-//                      -----          .:---.            //
-//                    .-------.     .:-----:             //
-//                   :---------. .:-------.              //
-//                  :--------------------.               //
-//                ---------------------                  //
-//               .-------:. :---------:                  //
-//              :-----:.     .-------.                   //
-//             .:---:         .-----.                    //
-//            .:-:.             :-:                      //
-//          .-:.                 .                       //
-//         .:                                            //
-//                                                       //
-//    ███╗   ██╗███████╗██╗  ██╗████████╗    ███████╗    //
-//    ████╗  ██║██╔════╝╚██╗██╔╝╚══██╔══╝    ██╔════╝    //
-//    ██╔██╗ ██║█████╗   ╚███╔╝    ██║       █████╗      //
-//    ██║╚██╗██║██╔══╝   ██╔██╗    ██║       ██╔══╝      //
-//    ██║ ╚████║███████╗██╔╝ ██╗   ██║       ███████╗    //
-//    ╚═╝  ╚═══╝╚══════╝╚═╝  ╚═╝   ╚═╝       ╚══════╝    //
-//                                                       //
-///////////////////////////////////////////////////////////
-//                                                       //
-// Copyright (c) 2026 XAUT NEXT-E. All Rights Reserved.  //
-// Author: ziyedeyuu@163.com (Zhaoyu Chen)               //
-// License: GPL License                                  //
-//                                                       //
-///////////////////////////////////////////////////////////
-
-// Description:
 // 海康相机驱动实现
 
 #include "ne_hik_driver/ne_hik_driver.hpp"
 
+#include <atomic>
 #include <chrono>
 #include <cstring>
+#include <stop_token>
 #include <thread>
 
 #include <MvCameraControl.h>
+#include <opencv2/core.hpp>
 #include <opencv2/imgproc.hpp>
 
 #include "ne_vision/utils/ne_log.hpp"
 
-namespace ne_vision
-{
-namespace drivers
-{
+namespace ne_vision{
+namespace drivers{
 
-/* === MVS SDK 静态回调，SDK自带的，高效捏～ === */
-
-static void
-mvCallback(unsigned char* data, MV_FRAME_OUT_INFO_EX* info, void* user)
+static int64_t now_ns()//读取当前时刻
 {
-  static_cast<NeHikDriver*>(user)->onFrame(data, info);
+  return std::chrono::duration_cast<std::chrono::nanoseconds>(
+             std::chrono::steady_clock::now().time_since_epoch())
+      .count();
 }
 
-static void
-mvExceptionCallback(unsigned int code, void* user)
+static void hikImageCallback(MV_FRAME_OUT* frame, void* user, bool bAutoFree)
 {
-  if (code == MV_EXCEPTION_DEV_DISCONNECT)
+  (void)bAutoFree;
+
+  if (user == nullptr)
+    return;
+
+  static_cast<NeHikDriver*>(user)->onFrame(frame);
+}
+
+static void hikExceptionCallback(unsigned int nMsgType, void* user)//异常事件回调转发
+{
+  if (user == nullptr)
+    return;
+
+  if (nMsgType == MV_EXCEPTION_DEV_DISCONNECT)
     static_cast<NeHikDriver*>(user)->onDeviceLost();
 }
 
-/* === 查找设备 === */
-
-static int findDeviceIndex(const MV_CC_DEVICE_INFO_LIST& list,
-                           const std::string&            serial_number)
-{
-  for (unsigned int i = 0; i < list.nDeviceNum; ++i)
-  {
-    const auto* info = list.pDeviceInfo[i];
-    const char* sn = nullptr;
-
-    if (info->nTLayerType == MV_GIGE_DEVICE)
-      sn = reinterpret_cast<const char*>(
-          info->SpecialInfo.stGigEInfo.chSerialNumber);
-    else if (info->nTLayerType == MV_USB_DEVICE)
-      sn = reinterpret_cast<const char*>(
-          info->SpecialInfo.stUsb3VInfo.chSerialNumber);
-
-    if (sn && serial_number == sn)
-      return static_cast<int>(i);
-  }
-  return -1;
-}
-
-// 相机名字用于打印，并非真实相机名
-// 回调懂得都懂
-// 参数懂得都懂
+//构造函数，存名字，回调与参数
 NeHikDriver::NeHikDriver(const std::string& camera_name,
                          FrameCallback_t    callback,
-                         const Params_t&    params)
-    : camera_name_(camera_name), callback_(std::move(callback)), param_(params)
+                         const NeHikDriverParams_t& params)
+    : name_(camera_name), cfg_(params), callback_(std::move(callback))
 {
 }
 
-NeHikDriver::~NeHikDriver() { Stop(); }
-
-// 启动用于看门口的线程
-// 这个线程几乎零损耗
-void NeHikDriver::Open()
+NeHikDriver::~NeHikDriver()
 {
-  watchdog_thread_ =
-      std::jthread([this](std::stop_token st) { watchdogLoop(st); });
+  Stop();
 }
 
-void NeHikDriver::Stop()
+
+
+void NeHikDriver::Open()//打开看门狗线程
 {
-  watchdog_thread_.request_stop();
   if (watchdog_thread_.joinable())
-    watchdog_thread_.join();
-  closeCamera();
+  {
+    return;
+  }
+  stop_requested_.store(false,std::memory_order_release);
+
+  watchdog_thread_ =
+        std::jthread([this](std::stop_token st) { watchdogLoop(st); });
+  
 }
 
-// 打开相机的内部函数
-// 外部通过open调用
-bool NeHikDriver::openCamera()
+bool NeHikDriver::openDevice()//打开相机（含初始化）
 {
-  MV_CC_DEVICE_INFO_LIST device_list{};
-  int ret = MV_CC_EnumDevices(MV_GIGE_DEVICE | MV_USB_DEVICE, &device_list);
-  if (ret != MV_OK || device_list.nDeviceNum == 0)
+  if (handle_ != nullptr)
+    return true;
+  if (!sdk_ready_)
   {
-    NV_WARN("[{}] No HIK camera found (ret=0x{:X})", camera_name_, ret);
-    return false;
-  }
-
-  int idx = 0;
-  if (!param_.serial_number.empty())
-  {
-    idx = findDeviceIndex(device_list, param_.serial_number);
-    if (idx < 0)
-    {
-      NV_WARN("[{}] SN '{}' not found", camera_name_, param_.serial_number);
+    if (MV_CC_Initialize() != MV_OK)
       return false;
-    }
+    sdk_ready_ = true;
   }
-
-  ret = MV_CC_CreateHandleWithoutLog(&handle_, device_list.pDeviceInfo[idx]);
-  if (ret != MV_OK)
-  {
-    NV_ERROR("[{}] CreateHandle failed (0x{:X})", camera_name_, ret);
+  MV_CC_DEVICE_INFO_LIST list;
+  memset(&list, 0, sizeof(list));
+  //枚举查找设备
+  int ret = MV_CC_EnumDevices(MV_GIGE_DEVICE | MV_USB_DEVICE, &list);
+  if (ret != MV_OK || list.nDeviceNum == 0)
     return false;
-  }
 
-  ret = MV_CC_OpenDevice(handle_, MV_ACCESS_Exclusive, 0);
-  if (ret != MV_OK)
+  // 选定相机
+  int idx = 0;
+  if (!cfg_.serial_number.empty())
   {
-    NV_ERROR("[{}] OpenDevice failed (0x{:X})", camera_name_, ret);
-    MV_CC_DestroyHandle(handle_);
-    handle_ = nullptr;
-    return false;
-  }
-
-  MV_CC_SetEnumValue(handle_,
-                     "ExposureAuto",
-                     param_.auto_exposure ? MV_EXPOSURE_AUTO_MODE_CONTINUOUS
-                                          : MV_EXPOSURE_AUTO_MODE_OFF);
-  if (!param_.auto_exposure)
-    MV_CC_SetFloatValue(handle_, "ExposureTime", param_.exposure_us);
-
-  MV_CC_SetEnumValue(handle_,
-                     "GainAuto",
-                     param_.auto_gain ? MV_GAIN_MODE_CONTINUOUS
-                                      : MV_GAIN_MODE_OFF);
-  if (!param_.auto_gain)
-    MV_CC_SetFloatValue(handle_, "Gain", param_.gain_db);
-
-  if (param_.width > 0)
-    MV_CC_SetIntValueEx(handle_, "Width", param_.width);
-  if (param_.height > 0)
-    MV_CC_SetIntValueEx(handle_, "Height", param_.height);
-
-  // clang-format off
-  static const struct { NeHikPixelFormat_e fmt; MvGvspPixelType mvs; } kFmtMap[] = {
-    { NeHikPixelFormat_e::BAYER_RG8, PixelType_Gvsp_BayerRG8  },
-    { NeHikPixelFormat_e::BAYER_BG8, PixelType_Gvsp_BayerBG8  },
-    { NeHikPixelFormat_e::BAYER_GB8, PixelType_Gvsp_BayerGB8  },
-    { NeHikPixelFormat_e::BAYER_GR8, PixelType_Gvsp_BayerGR8  },
-    { NeHikPixelFormat_e::RGB8,      PixelType_Gvsp_RGB8_Packed},
-    { NeHikPixelFormat_e::BGR8,      PixelType_Gvsp_BGR8_Packed},
-  };
-  // clang-format on
-  if (param_.pixel_format != NeHikPixelFormat_e::AUTO)
-  {
-    for (const auto& entry : kFmtMap)
+    idx = -1;
+    for (unsigned int i = 0; i < list.nDeviceNum; ++i)
     {
-      if (entry.fmt == param_.pixel_format)
+      const MV_CC_DEVICE_INFO* info = list.pDeviceInfo[i];
+      const char* sn = nullptr;
+
+      if (info->nTLayerType == MV_GIGE_DEVICE)
+        sn = (const char*)info->SpecialInfo.stGigEInfo.chSerialNumber;
+      else if (info->nTLayerType == MV_USB_DEVICE)
+        sn = (const char*)info->SpecialInfo.stUsb3VInfo.chSerialNumber;
+
+      if (sn != nullptr && cfg_.serial_number == sn)
       {
-        MV_CC_SetEnumValue(handle_, "PixelFormat", static_cast<unsigned int>(entry.mvs));
+        idx = (int)i;
         break;
       }
     }
+    if (idx < 0)
+      return false;
   }
-
-  MV_CC_RegisterExceptionCallBack(handle_, mvExceptionCallback, this);
-
-  ret = MV_CC_RegisterImageCallBackEx(handle_, mvCallback, this);
+//创建相机句柄
+  ret = MV_CC_CreateHandle(&handle_, list.pDeviceInfo[idx]);
   if (ret != MV_OK)
   {
-    NV_ERROR("[{}] RegisterCallback failed (0x{:X})", camera_name_, ret);
-    MV_CC_CloseDevice(handle_);
-    MV_CC_DestroyHandle(handle_);
     handle_ = nullptr;
     return false;
   }
-
-  ret = MV_CC_StartGrabbing(handle_);
+//打开相机
+  ret = MV_CC_OpenDevice(handle_);
   if (ret != MV_OK)
   {
-    NV_ERROR("[{}] StartGrabbing failed (0x{:X})", camera_name_, ret);
-    MV_CC_CloseDevice(handle_);
-    MV_CC_DestroyHandle(handle_);
-    handle_ = nullptr;
+    closeHandle(false);
     return false;
   }
 
-  last_frame_ns_.store(
-      std::chrono::steady_clock::now().time_since_epoch().count(),
-      std::memory_order_release);
+  // 关触发，连续采集
+  MV_CC_SetEnumValue(handle_, "TriggerMode", MV_TRIGGER_MODE_OFF);
+
+  // 曝光
+  if (cfg_.auto_exposure)
+  {
+    MV_CC_SetEnumValue(
+        handle_, "ExposureAuto", MV_EXPOSURE_AUTO_MODE_CONTINUOUS);
+  }
+  else
+  {
+    MV_CC_SetEnumValue(handle_, "ExposureAuto", MV_EXPOSURE_AUTO_MODE_OFF);
+    MV_CC_SetFloatValue(handle_, "ExposureTime", cfg_.exposure_us);
+  }
+
+  // 增益
+  if (cfg_.auto_gain)
+  {
+    MV_CC_SetEnumValue(handle_, "GainAuto", MV_GAIN_MODE_CONTINUOUS);
+  }
+  else
+  {
+    MV_CC_SetEnumValue(handle_, "GainAuto", MV_GAIN_MODE_OFF);
+    MV_CC_SetFloatValue(handle_, "Gain", cfg_.gain_db);
+  }
+
+  // 像素格式：AUTO 表示不动相机当前的设置
+  switch (cfg_.pixel_format)
+  {
+  case NeHikPixelFormat_e::MONO8:
+    MV_CC_SetEnumValue(handle_, "PixelFormat", PixelType_Gvsp_Mono8);
+    break;
+  case NeHikPixelFormat_e::BAYER_RG8:
+    MV_CC_SetEnumValue(handle_, "PixelFormat", PixelType_Gvsp_BayerRG8);
+    break;
+  case NeHikPixelFormat_e::BAYER_BG8:
+    MV_CC_SetEnumValue(handle_, "PixelFormat", PixelType_Gvsp_BayerBG8);
+    break;
+  case NeHikPixelFormat_e::BAYER_GB8:
+    MV_CC_SetEnumValue(handle_, "PixelFormat", PixelType_Gvsp_BayerGB8);
+    break;
+  case NeHikPixelFormat_e::BAYER_GR8:
+    MV_CC_SetEnumValue(handle_, "PixelFormat", PixelType_Gvsp_BayerGR8);
+    break;
+  case NeHikPixelFormat_e::RGB8:
+    MV_CC_SetEnumValue(handle_, "PixelFormat", PixelType_Gvsp_RGB8_Packed);
+    break;
+  case NeHikPixelFormat_e::BGR8:
+    MV_CC_SetEnumValue(handle_, "PixelFormat", PixelType_Gvsp_BGR8_Packed);
+    break;
+  case NeHikPixelFormat_e::AUTO:
+    break;
+  }
+
+  // 分辨率：0 表示不动相机当前的设置
+  if (cfg_.width > 0)
+    MV_CC_SetIntValueEx(handle_, "Width", cfg_.width);
+  if (cfg_.height > 0)
+    MV_CC_SetIntValueEx(handle_, "Height", cfg_.height);
+
+
+
+
+
+// 注册异常回调：设备断开时 SDK 会调用它
+  MV_CC_RegisterExceptionCallBack(handle_, hikExceptionCallback, this);
+
+  // 注册回调；回调返回自行回收
+  ret = MV_CC_RegisterImageCallBackEx2(handle_, hikImageCallback, this, true);
+  if (ret != MV_OK)
+  {
+    closeHandle();
+    return false;
+  }
+
+  ret = MV_CC_StartGrabbing(handle_);//开流
+  if (ret != MV_OK)
+  {
+    closeHandle();
+    return false;
+  }
+  // 计时从"开流成功"这一刻算起。
+  last_frame_ns_.store(now_ns(), std::memory_order_release);
+  device_lost_.store(false, std::memory_order_release);
   is_open_.store(true, std::memory_order_release);
-  NV_INFO("[{}] Camera opened (idx={})", camera_name_, idx);
+
   return true;
 }
 
-void NeHikDriver::closeCamera()
+void NeHikDriver::closeHandle(bool stop_grabbing)
 {
-  if (!handle_)
+  if (handle_ == nullptr)
     return;
 
-  // 设备已物理断开时跳过会阻塞的通信调用，直接销毁 handle
-  if (!device_lost_.exchange(false, std::memory_order_acq_rel))
-  {
+  // 相机已经掉线时，StopGrabbing 可能失败甚至阻塞，所以允许跳过
+  if (stop_grabbing)
     MV_CC_StopGrabbing(handle_);
-    MV_CC_CloseDevice(handle_);
-  }
 
+  MV_CC_CloseDevice(handle_);
   MV_CC_DestroyHandle(handle_);
   handle_ = nullptr;
   is_open_.store(false, std::memory_order_release);
 }
-
-void NeHikDriver::onDeviceLost()
+void NeHikDriver::Stop()//关闭相机
 {
-  NV_WARN("[{}] Device lost (SDK exception)", camera_name_);
+  // 发停止信号
+  stop_requested_.store(true, std::memory_order_release);
+
+  watchdog_thread_.request_stop();//停止看门狗线程
+  if (watchdog_thread_.joinable())
+    watchdog_thread_.join();
+
+
+
+  closeHandle();
+
+  // SDK 全局反初始化只在这里做一次
+  if (sdk_ready_)
+  {
+    MV_CC_Finalize();
+    sdk_ready_ = false;
+  }
+}
+
+bool NeHikDriver::IsOpen() const
+{
+  return is_open_.load(std::memory_order_acquire);
+}
+
+uint64_t NeHikDriver::frame_count() const
+{
+  return frame_count_.load(std::memory_order_relaxed);
+}
+
+
+
+void NeHikDriver::onFrame(void* frame_out)//包装与翻译图像
+{
+  auto* frame = static_cast<MV_FRAME_OUT*>(frame_out);
+
+  if (frame == nullptr || frame->pBufAddr == nullptr)
+    return;
+
+  const MV_FRAME_OUT_INFO_EX* info = &frame->stFrameInfo;
+  if (info->nFrameLen == 0)
+    return;
+  last_frame_ns_.store(now_ns(), std::memory_order_release);//刷新出图时刻
+
+  frame_count_.fetch_add(1, std::memory_order_relaxed);
+
+  // 用 nExtendWidth/Height：它们是 32 位，比 16 位的 nWidth/nHeight 安全
+  const int w = (int)info->nExtendWidth;
+  const int h = (int)info->nExtendHeight;
+
+  // 按相机实际输出的像素格式准备要交出去的图。
+  // converted 存转换结果，frame_mat 是最终交给回调的那张。
+  cv::Mat converted;
+  cv::Mat frame_mat;
+
+  switch (info->enPixelType)
+  {
+  case PixelType_Gvsp_Mono8:
+    frame_mat = cv::Mat(h, w, CV_8UC1, frame->pBufAddr);   // 零拷贝
+    break;
+
+  case PixelType_Gvsp_BGR8_Packed:                         // 相机直出就是 BGR
+    frame_mat = cv::Mat(h, w, CV_8UC3, frame->pBufAddr);
+    break;
+
+  case PixelType_Gvsp_RGB8_Packed:
+  {
+    cv::Mat raw(h, w, CV_8UC3, frame->pBufAddr);
+    cv::cvtColor(raw, converted, cv::COLOR_RGB2BGR);
+    frame_mat = converted;
+    break;
+  }
+
+  case PixelType_Gvsp_BayerRG8:
+  case PixelType_Gvsp_BayerBG8:
+  case PixelType_Gvsp_BayerGB8:
+  case PixelType_Gvsp_BayerGR8:
+  {
+    cv::Mat   raw(h, w, CV_8UC1, frame->pBufAddr);
+    const int code = info->enPixelType == PixelType_Gvsp_BayerRG8 ? cv::COLOR_BayerRG2BGR
+                   : info->enPixelType == PixelType_Gvsp_BayerBG8 ? cv::COLOR_BayerBG2BGR
+                   : info->enPixelType == PixelType_Gvsp_BayerGB8 ? cv::COLOR_BayerGB2BGR
+                                                                   : cv::COLOR_BayerGR2BGR;
+    cv::cvtColor(raw, converted, code);
+    frame_mat = converted;
+    break;
+  }
+
+  default:
+    //其他格式原样传出
+    frame_mat = cv::Mat(h, w, CV_8UC1, frame->pBufAddr);
+    break;
+  }
+
+  callback_(frame_mat, std::chrono::steady_clock::now());
+
+  // 回调返回后，frame_mat 析构，但它没有拥有数据，所以不会释放 SDK 的内存
+}
+
+
+
+int64_t NeHikDriver::ms_since_last_frame() const//多久未出图
+{
+  const int64_t last = last_frame_ns_.load(std::memory_order_acquire);
+
+  
+  if (last == 0)
+    return -1;
+
+  return (now_ns() - last) / 1000000; // 纳秒 -> 毫秒
+}
+
+
+
+
+bool NeHikDriver::device_lost() const//设备是否断联
+{
+  return device_lost_.load(std::memory_order_acquire);
+}
+
+void NeHikDriver::onDeviceLost()//断联后操作
+{
+
   device_lost_.store(true, std::memory_order_release);
   is_open_.store(false, std::memory_order_release);
 }
 
-// 看门狗的线程
+
+bool NeHikDriver::ReconnectDevice(std::stop_token st)// 断线重连实现
+{
+
+  closeHandle(false);
+  stop_requested_.store(false, std::memory_order_release);
+
+  const int retry_ms = cfg_.retry_interval_ms > 50 ? cfg_.retry_interval_ms : 500;
+
+  while (!stop_requested_.load(std::memory_order_acquire) &&
+         !st.stop_requested())
+  {
+    if (openDevice())
+      return true;
+
+    for (int slept = 0; slept < retry_ms; slept += 50)   // 分片睡眠，阻塞尝试重连
+    {
+      if (stop_requested_.load(std::memory_order_acquire) ||
+          st.stop_requested())
+        return false;
+      std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    }
+  }
+  return false;
+}
+
+//看门狗的实现
 void NeHikDriver::watchdogLoop(std::stop_token st)
 {
-  auto retry_sleep = [&] {
-    std::this_thread::sleep_for(
-        std::chrono::milliseconds(param_.retry_interval_ms));
-  };
+  const int tick_ms  = cfg_.watchdog_ms > 40 ? cfg_.watchdog_ms / 2 : 20;
+  const int retry_ms = cfg_.retry_interval_ms > 50 ? cfg_.retry_interval_ms : 500;
 
-  // 初次打开
-  while (!st.stop_requested() && !openCamera())
-  {
-    NV_WARN(
-        "[{}] Retry open in {}ms...", camera_name_, param_.retry_interval_ms);
-    retry_sleep();
+  while(!st.stop_requested() && !openDevice()){
+    NV_WARN("[{}] 打开失败，{} ms 后重试...", name_, retry_ms);
+
+    std::this_thread::sleep_for(std::chrono::milliseconds(retry_ms));
+
   }
+  if(st.stop_requested()) return;
+
+  NV_INFO("[{}] 相机已打开", name_);
 
   while (!st.stop_requested())
   {
-    retry_sleep();
+    std::this_thread::sleep_for(std::chrono::milliseconds(tick_ms));
 
-    if (is_open_.load(std::memory_order_acquire))
-    {
-      // 帧超时检测
-      int64_t last       = last_frame_ns_.load(std::memory_order_acquire);
-      int64_t now        = std::chrono::steady_clock::now().time_since_epoch().count();
-      int64_t elapsed_ms = (now - last) / 1'000'000;
+    if (st.stop_requested())
+      break;
 
-      if (elapsed_ms <= param_.watchdog_ms)
-        continue;
+    const int64_t gap     = ms_since_last_frame();
+    const bool    offline = device_lost() || gap > cfg_.watchdog_ms;//定义离线条件
+    if (!offline)
+      continue;
 
-      NV_WARN("[{}] No frame for {}ms, reconnecting...", camera_name_, elapsed_ms);
-      closeCamera(); // 正常关闭（设备可能还活着但无帧）
-    }
-    else
-    {
-      // SDK exception callback 已将 is_open_ 置 false，清理 handle
-      closeCamera(); // device_lost_=true，跳过阻塞调用，仅销毁 handle
-    }
+    NV_WARN("[{}] 检测到掉线（断开标志={}，没出图 {} ms），开始重连...",
+            name_,
+            (int)device_lost(),
+            (long long)gap);
 
-    // 循环尝试重连
-    while (!st.stop_requested() && !openCamera())
-    {
-      NV_WARN("[{}] Retry open in {}ms...", camera_name_, param_.retry_interval_ms);
-      retry_sleep();
-    }
+    // 阻塞
+    if (!ReconnectDevice(st))
+      break;
+
+    NV_INFO("[{}] 重连成功", name_);
   }
-
-  closeCamera();
-}
-
-void NeHikDriver::onFrame(unsigned char* data, void* raw_info)
-{
-  auto* info = static_cast<MV_FRAME_OUT_INFO_EX*>(raw_info);
-
-  last_frame_ns_.store(
-      std::chrono::steady_clock::now().time_since_epoch().count(),
-      std::memory_order_release);
-
-  auto stamp = std::chrono::steady_clock::now();
-
-  int     w = static_cast<int>(info->nWidth);
-  int     h = static_cast<int>(info->nHeight);
-  cv::Mat bgr;
-
-  cv::Mat raw_bayer(h, w, CV_8UC1, data);
-  cv::Mat raw_rgb(h, w, CV_8UC3, data);
-
-  switch (info->enPixelType)
-  {
-  case PixelType_Gvsp_BayerRG8:
-    cv::cvtColor(raw_bayer, bgr, cv::COLOR_BayerRG2BGR);
-    break;
-  case PixelType_Gvsp_BayerBG8:
-    cv::cvtColor(raw_bayer, bgr, cv::COLOR_BayerBG2BGR);
-    break;
-  case PixelType_Gvsp_BayerGB8:
-    cv::cvtColor(raw_bayer, bgr, cv::COLOR_BayerGB2BGR);
-    break;
-  case PixelType_Gvsp_BayerGR8:
-    cv::cvtColor(raw_bayer, bgr, cv::COLOR_BayerGR2BGR);
-    break;
-  case PixelType_Gvsp_RGB8_Packed:
-    cv::cvtColor(raw_rgb, bgr, cv::COLOR_RGB2BGR);
-    break;
-  case PixelType_Gvsp_BGR8_Packed: bgr = raw_rgb.clone(); break;
-  default:
-    NV_WARN("[{}] Unsupported pixel format 0x{:X}",
-            camera_name_,
-            static_cast<uint32_t>(info->enPixelType));
-    return;
-  }
-
-  callback_(bgr, stamp);
 }
 
 } // namespace drivers
