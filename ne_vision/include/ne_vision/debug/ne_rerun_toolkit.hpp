@@ -112,6 +112,14 @@ public:
     rec_uptr_->log(path, rerun::Scalars(val));
   }
 
+  // 发送 Markdown 文本（支持表格），在 Rerun 的 Text Document 视图中显示。
+  // 同一 path 每次发送完整状态；视图显示所选时刻的最新值，拖动时间线可回看历史。
+  // stamp 默认使用当前时间，也可与图像、标量共用采集时间；未启用时不发送。
+  void LogMarkdown(const std::string&                    path,
+                   const std::string&                    text,
+                   std::chrono::steady_clock::time_point stamp =
+                       std::chrono::steady_clock::now());
+
   // 支持 CV_8UC1（灰度）、CV_8UC3（BGR）、CV_8UC4（BGRA），含非连续 ROI。
   void LogCvMat(const std::string&                    path,
                 const cv::Mat&                        mat,

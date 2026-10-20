@@ -31,16 +31,15 @@
 
 // Description:
 
-#include "ne_vision/planner/ne_mashiro_planner.hpp"
+#include "ne_vision/planner/ne_planner.hpp"
 
 #include <chrono>
 #include <cmath>
-#include <vector>
+#include <stdexcept>
+#include <utility>
 
 #include "ne_vision/ballistic_compensation/model_param.hpp"
 #include "ne_vision/interfaces/ne_imu_data.hpp"
-#include "tinympc/tiny_api.hpp"
-#include "tinympc/types.hpp"
 
 #include "ne_vision/utils/ne_debug.hpp"
 #include "ne_vision/utils/ne_math.hpp"
@@ -56,39 +55,21 @@
 namespace ne_vision
 {
 
-NeMashiroPlanner::NeMashiroPlanner(std::string name) : name_(std::move(name))
+NePlanner::NePlanner(std::string name) : name_(std::move(name))
 {
   // 读取弹丸类型并新建弹道补偿
   auto b_type =
       NV_PARAM["hardware"]["muzzle"]["ball_type"].as<std::string>("small");
-  if (b_type != "small" && b_type != "large")
-  {
-    NV_ERROR("Invalid ball type in config: %s. Must be 'small' or 'large'.",
-             b_type.c_str());
-    throw std::runtime_error("Invalid ball type in config");
-  }
-  else
-  {
-    NV_INFO("Ball type: %s", b_type.c_str());
-    Com_ptr_->ball_type = b_type;
-  }
+
+  NV_ASSERT((b_type == "small" || b_type == "large") &&
+            "Invalid ball type in config: must be 'small' or 'large'");
+
+  NV_INFO("Ball type: %s", b_type.c_str());
+  Com_ptr_->ball_type = b_type;
   bm_.judgeK1();
 
   // 读取参数
-  auto   param_node = NV_PARAM["auto_aim"]["mashiro_planner"];
-  double q_y_pos = param_node["q_y_pos"].as<double>(100.0);
-  double q_y_vel = param_node["q_y_vel"].as<double>(1.0);
-  double q_p_pos = param_node["q_p_pos"].as<double>(100.0);
-  double q_p_vel = param_node["q_p_vel"].as<double>(1.0);
-  double r_y_acc = param_node["r_y_acc"].as<double>(10.0);
-  double r_p_acc = param_node["r_p_acc"].as<double>(10.0);
-
-  // 箱式约束参数
-  double max_y_vel = param_node["max_y_vel"].as<double>(10.0);
-  double max_p_vel = param_node["max_p_vel"].as<double>(10.0);
-  double max_y_acc = param_node["max_y_acc"].as<double>(20.0);
-  double max_p_acc = param_node["max_p_acc"].as<double>(20.0);
-
+  auto param_node = NV_PARAM["auto_aim"]["ne_planner"];
   // gimbal到muzzle的x轴偏移
   params_.muzzle_x_offset =
       NV_PARAM["hardware"]["muzzle"]["gimbal_to_muzzle"]["t"]["x"].as<double>(
@@ -98,78 +79,44 @@ NeMashiroPlanner::NeMashiroPlanner(std::string name) : name_(std::move(name))
   params_.additional_predict_time =
       param_node["additional_predict_time"].as<double>(0.0);
 
-  // 设置几个矩阵
-  mpc_mats_.Adyn.resize(kStateDim, kStateDim);
-  mpc_mats_.Adyn.setIdentity();
-  mpc_mats_.Adyn(0, 1) = params_.step;
-  mpc_mats_.Adyn(2, 3) = params_.step;
+  // Isla 规划器初始化；默认值统一使用配置结构体的定义；包括参数检查
+  auto                  isla_node = param_node["isla"];
+  NeIslaPlannerConfig_t config;
+  config.waypoint_num =
+      isla_node["waypoint_num"].as<unsigned int>(config.waypoint_num);
+  config.waypoint_T = isla_node["waypoint_T"].as<double>(config.waypoint_T);
+  config.sample_num =
+      isla_node["sample_num"].as<unsigned int>(config.sample_num);
+  config.w_p_yaw = isla_node["w_p_yaw"].as<double>(config.w_p_yaw);
+  config.w_p_pitch = isla_node["w_p_pitch"].as<double>(config.w_p_pitch);
+  config.w_a_yaw = isla_node["w_a_yaw"].as<double>(config.w_a_yaw);
+  config.w_a_pitch = isla_node["w_a_pitch"].as<double>(config.w_a_pitch);
+  config.last_traj_valid_delta = isla_node["last_traj_valid_delta"].as<double>(
+      config.last_traj_valid_delta);
+  NV_ASSERT(config.waypoint_num >= 2 && std::isfinite(config.waypoint_T) &&
+            config.waypoint_T > 0.0 &&
+            std::isfinite(config.last_traj_valid_delta) &&
+            config.last_traj_valid_delta >= 0.0 &&
+            config.last_traj_valid_delta <= config.GetMaxTime() &&
+            "Invalid ne_planner Isla time parameters");
+  for (double weight :
+       {config.w_p_yaw, config.w_p_pitch, config.w_a_yaw, config.w_a_pitch})
+    NV_ASSERT(std::isfinite(weight) && weight > 0.0 &&
+              "Invalid ne_planner Isla weights");
+  isla_planner_sptr_ = std::make_shared<NeIslaPlanner>(config);
 
-  mpc_mats_.Bdyn.resize(kStateDim, kControlDim);
-  mpc_mats_.Bdyn.setZero();
-  mpc_mats_.Bdyn(0, 0) = 0.5 * params_.step * params_.step;
-  mpc_mats_.Bdyn(1, 0) = params_.step;
-  mpc_mats_.Bdyn(2, 1) = 0.5 * params_.step * params_.step;
-  mpc_mats_.Bdyn(3, 1) = params_.step;
-
-  mpc_mats_.fdyn.resize(kStateDim, 1);
-  mpc_mats_.fdyn.setZero();
-
-  mpc_mats_.Q.resize(kStateDim, kStateDim);
-  mpc_mats_.Q.setZero();
-  mpc_mats_.Q(0, 0) = q_y_pos;
-  mpc_mats_.Q(1, 1) = q_y_vel;
-  mpc_mats_.Q(2, 2) = q_p_pos;
-  mpc_mats_.Q(3, 3) = q_p_vel;
-
-  mpc_mats_.R.resize(kControlDim, kControlDim);
-  mpc_mats_.R.setZero();
-  mpc_mats_.R(0, 0) = r_y_acc;
-  mpc_mats_.R(1, 1) = r_p_acc;
-
-  mpc_mats_.max_x.resize(kStateDim, params_.horizon);
-  mpc_mats_.min_x.resize(kStateDim, params_.horizon);
-  mpc_mats_.max_u.resize(kControlDim, params_.horizon - 1);
-  mpc_mats_.min_u.resize(kControlDim, params_.horizon - 1);
-
-  Vec_x_t single_max_x, single_min_x;
-  Vec_u_t single_max_u, single_min_u;
-
-  single_max_x << std::numeric_limits<tinytype>::max(), max_y_vel,
-      std::numeric_limits<tinytype>::max(), max_p_vel;
-  single_min_x << std::numeric_limits<tinytype>::lowest(), -max_y_vel,
-      std::numeric_limits<tinytype>::lowest(), -max_p_vel;
-  single_max_u << max_y_acc, max_p_acc;
-  single_min_u << -max_y_acc, -max_p_acc;
-
-  mpc_mats_.max_x.colwise() = single_max_x;
-  mpc_mats_.min_x.colwise() = single_min_x;
-  mpc_mats_.max_u.colwise() = single_max_u;
-  mpc_mats_.min_u.colwise() = single_min_u;
-
-  // 初始化求解器 小心：返回0为成功
-  if (tiny_setup(&solver_ptr_,
-                 mpc_mats_.Adyn,
-                 mpc_mats_.Bdyn,
-                 mpc_mats_.fdyn,
-                 mpc_mats_.Q,
-                 mpc_mats_.R,
-                 rho_value_,
-                 kStateDim,
-                 kControlDim,
-                 params_.horizon,
-                 1) != 0)
-  {
-    NV_ASSERT(0 && "Failed to Set Up TinyMPC Solver");
-  }
+  // 初始化时间戳
+  last_operation_stamp_ = std::chrono::steady_clock::now();
 }
 
-void NeMashiroPlanner::Plan()
+void NePlanner::Plan()
 {
   interfaces::NeAimState_t aim_state_i;
 
   if (!NV_CHANNELS.aim_state_sPtr()->Receive(aim_state_i))
   {
     NV_WARN("Waiting for aim state...");
+    isla_planner_sptr_->ResetLastSpline();
     return;
   }
 
@@ -177,6 +124,8 @@ void NeMashiroPlanner::Plan()
   if (!NV_CHANNELS.robot_state_sPtr()->Receive(robot_state_i_))
   {
     NV_WARN("Waiting for robot state...");
+    isla_planner_sptr_->ResetLastSpline();
+    return;
   }
 
   // 创建消息，并填写最基本的内容
@@ -194,6 +143,7 @@ void NeMashiroPlanner::Plan()
   {
     // 即使没了目标也必须发消息
     NV_CHANNELS.gimbal_control_ref_sPtr()->Transmit(gimbal_control_ref_o);
+    isla_planner_sptr_->ResetLastSpline();
     return;
   };
 
@@ -202,6 +152,7 @@ void NeMashiroPlanner::Plan()
     // 虽然是异常情况，也不要停止发消息
     NV_CHANNELS.gimbal_control_ref_sPtr()->Transmit(gimbal_control_ref_o);
     NV_WARN("Aim predictor is null, cannot plan");
+    isla_planner_sptr_->ResetLastSpline();
     return;
   }
 
@@ -212,6 +163,7 @@ void NeMashiroPlanner::Plan()
     // 虽然是异常情况，也不要停止发消息
     NV_WARN("Aim predictor initialization failed");
     NV_CHANNELS.gimbal_control_ref_sPtr()->Transmit(gimbal_control_ref_o);
+    isla_planner_sptr_->ResetLastSpline();
     return;
   }
 
@@ -220,103 +172,92 @@ void NeMashiroPlanner::Plan()
   // 1. 基础预测时间 = 假设弹丸能够瞬间到达，需要预测的时间
   //    = 现在时间 - 最新IMU + 该任务执行时间 + 额外预测时间
   // TODO: 该任务执行时间是否需要考虑
-  double imu_to_new_time =
+  double imu_to_now_time =
       std::chrono::duration<double>(std::chrono::steady_clock::now() -
                                     aim_state_i.aim_predictor->GetImuStamp())
           .count();
-  double base_dt = imu_to_new_time + params_.additional_predict_time;
+  double base_dt = imu_to_now_time + params_.additional_predict_time;
 
-  // 3. 云台状态预测：
-  //    我们只知道当前最新的imu状态，这不等于控制指令执行时云台的实际状态。
-  //    我们需要从最新imu时间 -> 指令执行时云台状态
-  //    该云台状态作为MPC的初始状态，进行预测
-  auto current_imu = aim_state_i.aim_predictor->GetNewestImuData();
-  interfaces::NeImuData_t predicted_imu = current_imu;
-  predicted_imu.quat =
-      predicted_imu.quat * math::So3Exp(current_imu.gyro * base_dt);
-  double pred_gimbal_yaw = math::QuaternionToYaw(predicted_imu.quat);
-  double pred_gimbal_pitch = math::QuaternionToPitch(predicted_imu.quat);
-  // 预测结果存为调试
-  gimbal_control_ref_o.debug.predicted_imu_data = predicted_imu;
+  // TODO: 接入 Isla 规划结果后填写控制参考值。
 
-  /* === 正式走MPC流程 ==== */
-  // 1. 填入初始云台pitch yaw 以及对应速度
-  Vec_x_t x;
-  x << pred_gimbal_yaw, current_imu.gyro.z(), pred_gimbal_pitch,
-      current_imu.gyro.y();
-
-  // 2. 动态计算并填入此时的约束
-  // TODO: 根据小陀螺状态动态计算约束
-  tiny_set_bound_constraints(solver_ptr_,
-                             mpc_mats_.min_x,
-                             mpc_mats_.max_x,
-                             mpc_mats_.min_u,
-                             mpc_mats_.max_u);
-
-  // 3. 迭代弹道补偿和预测，更新参考轨迹
-  TinyWorkspace* work_ptr = solver_ptr_->work;
-
-  for (int i = 0; i < params_.horizon; ++i)
-  {
-    double extra_dt = base_dt + i * params_.step;
-
+  // 2. 初始化期望轨迹函数
+  // 已经不需要使用角速度了，这里没有删掉
+  auto imu_data = aim_state_i.aim_predictor->GetNewestImuData();
+  auto ref_traj_func = [&](double t) -> Eigen::Vector2d {
     Eigen::Array4d target_xyzyaw;
-    target_xyzyaw.setZero();
     Eigen::Array4d target_angle_and_angular_v;
-    target_angle_and_angular_v.setZero();
-    predictTargetPose(aim_state_i.aim_predictor,
-                      extra_dt,
-                      current_imu,
-                      target_xyzyaw,
-                      target_angle_and_angular_v);
-
-    // 将第一次的预测结果保存下来，用来可视化选板
-    if (i == 0)
+    if (!predictTargetPose(aim_state_i.aim_predictor,
+                           t + base_dt,
+                           imu_data,
+                           target_xyzyaw,
+                           target_angle_and_angular_v))
     {
-      gimbal_control_ref_o.debug.target_armor_xyzy = target_xyzyaw;
-      gimbal_control_ref_o.debug.aim_yaw = target_angle_and_angular_v(0);
-      gimbal_control_ref_o.debug.aim_pitch = target_angle_and_angular_v(1);
-      gimbal_control_ref_o.debug.aim_yaw_v = target_angle_and_angular_v(2);
-      gimbal_control_ref_o.debug.aim_pitch_v = target_angle_and_angular_v(3);
+      NV_ERROR("Failed to predict target pose at t=%.3f", t);
+      return Eigen::Vector2d(0.0, 0.0);
     }
+    return target_angle_and_angular_v.head<2>();
+  };
+  // 保存期望轨迹第一个值用于调试
+  Eigen::Vector2d first_des = ref_traj_func(0.0);
 
-    // 存储序列用于优化
-    // 注意顺序
-    work_ptr->Xref(0, i) = target_angle_and_angular_v(0);
-    work_ptr->Xref(1, i) = target_angle_and_angular_v(2);
-    work_ptr->Xref(2, i) = target_angle_and_angular_v(1);
-    work_ptr->Xref(3, i) = target_angle_and_angular_v(3);
-  }
+  // 3. 准备参数
+  // 默认状态顺序：[yaw, yaw角速度, pitch, pitch角速度]。
+  const auto   quat = imu_data.quat.normalized();
+  const double yaw = math::QuaternionToYaw(quat);
+  const double pitch = math::QuaternionToPitch(quat);
 
-  // 4. 算
-  tiny_set_x0(solver_ptr_, x);
-  tiny_solve(solver_ptr_);
+  const auto euler_rates =
+      math::BodyAngularVelocityToEulerRates(quat, imu_data.gyro);
+  Eigen::Vector4d default_state;
+  default_state << yaw, euler_rates.z(), pitch, euler_rates.y();
 
-  // 5. 填入结果
-  // gimbal_control_ref_o.yaw_ref = work_ptr->x(0, 1);
-  // gimbal_control_ref_o.yaw_v_ref = work_ptr->x(1, 1);
-  // gimbal_control_ref_o.pitch_ref = work_ptr->x(2, 1);
-  // gimbal_control_ref_o.pitch_v_ref = work_ptr->x(3, 1);
+  // 本次预期操作时刻：IMU 时间戳 + 预测时间（秒）
+  const std::chrono::steady_clock::time_point this_op_stamp =
+      aim_state_i.aim_predictor->GetImuStamp() +
+      std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+          std::chrono::duration<double>(base_dt));
+  double this_last_delta =
+      std::chrono::duration<double>(this_op_stamp - last_operation_stamp_)
+          .count();
+  last_operation_stamp_ = this_op_stamp;
 
-  gimbal_control_ref_o.yaw_ref = gimbal_control_ref_o.debug.aim_yaw;
-  gimbal_control_ref_o.yaw_v_ref = gimbal_control_ref_o.debug.aim_yaw_v;
-  gimbal_control_ref_o.pitch_ref = gimbal_control_ref_o.debug.aim_pitch;
-  gimbal_control_ref_o.pitch_v_ref = gimbal_control_ref_o.debug.aim_pitch_v;
+  // 4. 进行规划
+  NeIslaPlannerTraj_t res_traj;
 
-  gimbal_control_ref_o.debug.yaw_local_traj.clear();
-  gimbal_control_ref_o.debug.pitch_local_traj.clear();
-  for (int i = 0; i < params_.horizon; ++i)
+  bool is_ok = isla_planner_sptr_->Plan(
+      ref_traj_func, this_last_delta, default_state, res_traj);
+
+  if (is_ok)
   {
-    gimbal_control_ref_o.debug.yaw_local_traj.push_back(work_ptr->x(0, i));
-    gimbal_control_ref_o.debug.pitch_local_traj.push_back(work_ptr->x(2, i));
+    gimbal_control_ref_o.valid = true;
+    NeIslaPlannerTraj_t::State_t state;
+    res_traj.GetState(0, state);
+    gimbal_control_ref_o.yaw_ref = state.p_yaw;
+    gimbal_control_ref_o.pitch_ref = state.p_pitch;
+    gimbal_control_ref_o.yaw_v_ref = state.v_yaw;
+    gimbal_control_ref_o.pitch_v_ref = state.v_pitch;
+
+    gimbal_control_ref_o.armor_id = aim_state_i.armor_id;
   }
+  else
+  {
+    gimbal_control_ref_o.valid = false;
+    NV_WARN("Isla planner failed");
+  }
+  // 填时间
+  gimbal_control_ref_o.control_stamp = this_op_stamp;
+
+  // 填调试
+  gimbal_control_ref_o.debug_info.yaw_des = first_des[0];
+  gimbal_control_ref_o.debug_info.pitch_des = first_des[1];
 
   // 发消息
-  gimbal_control_ref_o.valid = true;
+  gimbal_control_ref_o.armor_id = aim_state_i.armor_id;
+  // 尚未生成控制参考值，保持 valid = false。
   NV_CHANNELS.gimbal_control_ref_sPtr()->Transmit(gimbal_control_ref_o);
 }
 
-void NeMashiroPlanner::predictTargetPose(
+bool NePlanner::predictTargetPose(
     const std::shared_ptr<interfaces::NeAimPredictorBase>& predictor,
     double                                                 extra_dt,
     const interfaces::NeImuData_t&                         imu_data,
@@ -324,7 +265,7 @@ void NeMashiroPlanner::predictTargetPose(
     Eigen::Array4d& target_angle_and_angular_v_out)
 {
   if (!predictor)
-    return;
+    return false;
 
   auto calculatePose = [&](double           delta_t,
                            Eigen::Vector3d& target_pos,
@@ -346,9 +287,14 @@ void NeMashiroPlanner::predictTargetPose(
       double distance = std::hypot(target_pos.x(), target_pos.y());
       double height = target_pos.z();
 
-      double cur_pitch = bm_.Cal_TargetposPitch(
-          distance, height, params_.muzzle_x_offset, 0.0);
-      double new_fly_time = bm_.get_ft(distance, cur_pitch);
+      double cur_pitch = 0.0;
+      if (!bm_.Cal_TargetposPitch(
+              distance, height, params_.muzzle_x_offset, 0.0, cur_pitch))
+        return false;
+
+      double new_fly_time = 0.0;
+      if (!bm_.get_ft(distance, cur_pitch, new_fly_time))
+        return false;
 
       pitch = cur_pitch;
 
@@ -357,13 +303,15 @@ void NeMashiroPlanner::predictTargetPose(
 
       fly_time = new_fly_time;
     }
+    return true;
   };
 
   Eigen::Vector3d target_pos;
   Eigen::Vector3d target_vel;
   double          yaw = 0.0;
   double          pitch = 0.0;
-  calculatePose(extra_dt, target_pos, target_vel, yaw, pitch);
+  if (!calculatePose(extra_dt, target_pos, target_vel, yaw, pitch))
+    return false;
 
   // 输出顺序: [x, y, z, yaw]
   target_xyzyaw_out << target_pos.x(), target_pos.y(), target_pos.z(), yaw;
@@ -389,6 +337,23 @@ void NeMashiroPlanner::predictTargetPose(
 
   // 输出顺序: [yaw, pitch, yaw_v, pitch_v]
   target_angle_and_angular_v_out << yaw, pitch, yaw_v, pitch_v;
+  return true;
+}
+
+bool NePlanner::computeImpactPoint(const double     yaw,
+                                   const double     pitch,
+                                   const double     dis,
+                                   Eigen::Vector3d& impact_point)
+{
+  Com_ptr_->muzzle_v = robot_state_i_.bullet_speed;
+  double height = 0.0;
+  if (!bm_.Cal_OssneHeight(dis, pitch, height))
+    return false;
+
+  impact_point.x() = dis * cos(yaw);
+  impact_point.y() = dis * sin(yaw);
+  impact_point.z() = height;
+  return true;
 }
 
 } // namespace ne_vision

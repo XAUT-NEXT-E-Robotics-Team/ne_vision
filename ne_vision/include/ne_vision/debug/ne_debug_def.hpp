@@ -81,3 +81,17 @@
 #define NVD_TRACKER3D_OMEGA_P NVD_TRACKER3D_P + "/omega"
 #define NVD_TRACKER3D_R1_P    NVD_TRACKER3D_P + "/r1"
 #define NVD_TRACKER3D_R2_P    NVD_TRACKER3D_P + "/r2"
+
+// 与规划器有关
+// DES = desired，期望值 = 理论最优装甲板跟踪所需的yaw pitch
+// REF = reference，参考值 = 规划器输出的可行轨迹
+#define NVD_PLANNER_P             NVD_NUMERIC_P + "/planner"
+#define NVD_PLANNER_DES_YAW_P     NVD_PLANNER_P + "/des_yaw"
+#define NVD_PLANNER_DES_PITCH_P   NVD_PLANNER_P + "/des_pitch"
+#define NVD_PLANNER_REF_YAW_V_P   NVD_PLANNER_P + "/ref_yaw_v"
+#define NVD_PLANNER_REF_PITCH_V_P NVD_PLANNER_P + "/ref_pitch_v"
+#define NVD_PLANNER_REF_YAW_P     NVD_PLANNER_P + "/ref_yaw"
+#define NVD_PLANNER_REF_PITCH_P   NVD_PLANNER_P + "/ref_pitch"
+
+// 调试信息
+#define NVD_DEBUG_P NVD_NUMERIC_P "/debug"

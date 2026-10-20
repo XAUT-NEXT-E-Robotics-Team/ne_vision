@@ -6,6 +6,18 @@ auto_aim:
     # 识别方差，单位为像素^2
     detector_variance: 4.0
 
+  ne_planner:
+    isla:
+      waypoint_num: 20 # 路点数，必须大于等于 2
+      waypoint_T: 0.01 # 路点间隔，单位秒，必须大于 0
+      sample_num: 20 # 每段内部采样数（不含路点），允许为 0
+      w_p_yaw: 1.0 # yaw 位置代价权重，必须大于 0
+      w_p_pitch: 1.0 # pitch 位置代价权重，必须大于 0
+      w_a_yaw: 0.000001 # yaw 加速度代价权重，必须大于 0
+      w_a_pitch: 0.0000001 # pitch 加速度代价权重，必须大于 0
+      last_traj_valid_delta: 0.1 # 上次轨迹有效时间，秒，范围 [0, waypoint_T * (waypoint_num - 1)]
+    additional_predict_time: 0.0 # 额外预测时间，单位秒
+
 hardware:
   camera:
     camera_matrix:

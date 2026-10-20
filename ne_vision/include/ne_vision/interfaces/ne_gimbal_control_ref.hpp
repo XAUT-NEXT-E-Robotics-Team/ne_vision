@@ -38,7 +38,6 @@
 #include "ne_vision/interfaces/ne_imu_data.hpp"
 #include <string>
 #include <chrono>
-#include <vector>
 
 namespace ne_vision
 {
@@ -66,24 +65,13 @@ struct NeGimbalControlRef_t
   double yaw_v_ref = 0.0;
   double pitch_v_ref = 0.0;
 
-  // 保存一些数据，用于可视化调试
-  struct debug_t
+  // 调试信息
+  struct DebugInfo_t
   {
-    double step; // 预测步长
-
-    // MPC规划后局部轨迹：位置速度，yaw pitch
-    std::vector<Eigen::Vector4d> traj_after_mpc_yp;
-    // MPC规划前局部轨迹：位置速度，yaw pitch
-    std::vector<Eigen::Vector4d> traj_befor_mpc_yp;
-
-    // 落点预测信息
-    Eigen::Vector3d desired_impact_point;   // 期望落点（不考虑云台能力）
-    Eigen::Vector3d planned_impact_point;   // 规划落点（考虑云台能力）
-    Eigen::Vector3d predicted_impact_point; // 预测落点（IMU状态预测后计算落点）
-
-    // IMU数据
-    interfaces::NeImuData_t predicted_imu_data; // 状态预测后的IMU数据
-  } debug;
+    // 调试信息：期望的yaw和pitch，理想值
+    double yaw_des = 0.0;
+    double pitch_des = 0.0;
+  } debug_info;
 };
 
 } // namespace interfaces

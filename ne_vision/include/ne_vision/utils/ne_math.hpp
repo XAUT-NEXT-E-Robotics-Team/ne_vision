@@ -34,6 +34,9 @@
 
 #pragma once
 
+#include "ne_vision/utils/ne_debug.hpp"
+#include <cmath>
+
 #include "Eigen/Dense"
 #include "opencv2/opencv.hpp"
 #include "opencv2/core/eigen.hpp"
@@ -97,6 +100,28 @@ inline double QuaternionToPitch(const Eigen::Quaterniond& q)
     return std::asin(sinp);
 }
 
+// 将机体系角速度（rad/s）转换为 ZYX 欧拉角速度。
+// q 表示机体系到世界系的姿态；返回 [roll速度, pitch速度, yaw速度]。
+// pitch 接近 ±pi/2 时欧拉角速度存在奇异性。
+inline Eigen::Vector3d BodyAngularVelocityToEulerRates(
+    const Eigen::Quaterniond& q, const Eigen::Vector3d& angular_velocity)
+{
+  const auto quat = q.normalized();
+  const auto rotation = quat.toRotationMatrix();
+  const double roll = std::atan2(rotation(2, 1), rotation(2, 2));
+  const double pitch = QuaternionToPitch(quat);
+  const double cos_pitch = std::cos(pitch);
+  NV_ASSERT(std::abs(cos_pitch) > 1e-6 &&
+            "Cannot compute Euler rates at pitch singularity");
+  const double yaw_rate =
+      (std::sin(roll) * angular_velocity.y() +
+       std::cos(roll) * angular_velocity.z()) / cos_pitch;
+  const double pitch_rate = std::cos(roll) * angular_velocity.y() -
+                            std::sin(roll) * angular_velocity.z();
+  const double roll_rate = angular_velocity.x() + std::sin(pitch) * yaw_rate;
+  return Eigen::Vector3d(roll_rate, pitch_rate, yaw_rate);
+}
+
 inline double DegToRad(double deg) { return deg * M_PI / 180.0; }
 
 inline double RadToDeg(double rad) { return rad * 180.0 / M_PI; }
@@ -149,6 +174,19 @@ inline Eigen::Vector3d So3Log(const Eigen::Quaterniond& q)
 
   double half_theta = std::atan2(sin_half_theta, q_opt.w());
   return 2.0 * half_theta * (q_opt.vec() / sin_half_theta);
+}
+
+// 球坐标转直角坐标
+inline Eigen::Vector3d
+Ypd2Xyz(const double yaw, const double pitch, const double dis)
+{
+
+  Eigen::Vector3d xyz;
+  xyz.x() = dis * std::cos(pitch) * std::cos(yaw);
+  xyz.y() = dis * std::cos(pitch) * std::sin(yaw);
+  xyz.z() = dis * std::sin(pitch);
+
+  return xyz;
 }
 
 } // namespace math

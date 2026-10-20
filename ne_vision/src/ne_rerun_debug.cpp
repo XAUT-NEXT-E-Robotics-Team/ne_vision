@@ -295,14 +295,34 @@ void NeRerunDebug::DebugTask()
   }
 
   // 画规划器结果，包括：
-  // 注意：上述结果最终stamp都应对齐于cap_stamp.
+  // 注意：上述结果最终stamp都应对齐于cap_stamp（时间戳导入control_stamp）.
   //      比如你计算ns后的预期落点只能在ns后的照片中才能体现。
   //      如果我们能够捕获到ns后的实际落点和预期落点的差异，就可以针对性的调整延迟。
-  // 1. 期望落点（不考虑云台动力学）
-  // 2. 规划落点（考虑云台动力学）
-  // 3. 预测实际落点（按照当前IMU后推预测的实际落点）
   interfaces::NeGimbalControlRef_t gimbal_control_ref;
-  if (NV_CHANNELS.gimbal_control_ref_sPtr()->Receive(gimbal_control_ref)) {}
+  if (NV_CHANNELS.gimbal_control_ref_sPtr()->Receive(gimbal_control_ref))
+  {
+    NV_RERUN_REC.LogF64(name_ + NVD_PLANNER_REF_YAW_P,
+                        gimbal_control_ref.yaw_ref,
+                        gimbal_control_ref.control_stamp);
+    NV_RERUN_REC.LogF64(name_ + NVD_PLANNER_REF_PITCH_P,
+                        gimbal_control_ref.pitch_ref,
+                        gimbal_control_ref.control_stamp);
+    NV_RERUN_REC.LogF64(name_ + NVD_PLANNER_REF_YAW_V_P,
+                        gimbal_control_ref.yaw_v_ref,
+                        gimbal_control_ref.control_stamp);
+    NV_RERUN_REC.LogF64(name_ + NVD_PLANNER_REF_PITCH_V_P,
+                        gimbal_control_ref.pitch_v_ref,
+                        gimbal_control_ref.control_stamp);
+
+    NV_RERUN_REC.LogF64(name_ + NVD_PLANNER_DES_YAW_P,
+                        gimbal_control_ref.debug_info.yaw_des,
+                        gimbal_control_ref.control_stamp);
+    NV_RERUN_REC.LogF64(name_ + NVD_PLANNER_DES_PITCH_P,
+                        gimbal_control_ref.debug_info.pitch_des,
+                        gimbal_control_ref.control_stamp);
+  }
+
+  // 画时间信息，包括每次的运算时间和运算频率
 }
 
 } // namespace ne_vision

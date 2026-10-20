@@ -153,6 +153,20 @@ bool NeRerunToolkit::Enable(const RecType_e&   rec_type,
   }
 }
 
+void NeRerunToolkit::LogMarkdown(
+    const std::string&                    path,
+    const std::string&                    text,
+    std::chrono::steady_clock::time_point stamp)
+{
+  if (!IsEnabled())
+    return;
+
+  rec_uptr_->set_time_duration(timeline_name_, stamp.time_since_epoch());
+  rec_uptr_->log(path,
+                 rerun::TextDocument(text)
+                     .with_media_type(rerun::MediaType::markdown()));
+}
+
 void NeRerunToolkit::LogCvMat(const std::string&                    path,
                               const cv::Mat&                        mat,
                               std::chrono::steady_clock::time_point stamp)

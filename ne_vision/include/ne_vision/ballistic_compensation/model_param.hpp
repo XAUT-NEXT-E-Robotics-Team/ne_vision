@@ -25,9 +25,9 @@
 struct Com_ps 
 {
     std::string ball_type = "small";
-    float K1;//K0/m
-    float muzzle_v;//v0
-    float ft;//飞行时长
+    double K1;//K0/m
+    double muzzle_v;//v0
+    double ft;//飞行时长
 }; 
 
 extern Com_ps* Com_ptr_;//全局变量

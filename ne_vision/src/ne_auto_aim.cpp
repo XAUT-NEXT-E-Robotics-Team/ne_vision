@@ -163,7 +163,7 @@ void NeAutoAim::Start(std::string config_file_path)
   tasks_.detector_uPtr_->Start();
   tasks_.tracker_2d_uPtr_->Start();
   tasks_.tracker_3d_uPtr_->Start();
-  tasks_.mashiro_planner_uPtr_->Start();
+  tasks_.ne_planner_uPtr_->Start();
   tasks_.gimbal_result_uPtr_->Start();
 
   is_running_.store(true, std::memory_order_release);
@@ -183,7 +183,7 @@ void NeAutoAim::Stop()
   stopTask(tasks_.detector_uPtr_);
   stopTask(tasks_.tracker_2d_uPtr_);
   stopTask(tasks_.tracker_3d_uPtr_);
-  stopTask(tasks_.mashiro_planner_uPtr_);
+  stopTask(tasks_.ne_planner_uPtr_);
   stopTask(tasks_.rerun_debug_uPtr_);
   stopTask(tasks_.gimbal_result_uPtr_);
 
@@ -273,20 +273,19 @@ void NeAutoAim::setupTasks()
                                task_objs_.tracker_3d_sPtr_.get(),
                                &NeTracker3D::Track);
 
-  task_objs_.mashiro_planner_sPtr_ =
-      std::make_shared<NeMashiroPlanner>("mashiro_planner");
-  tasks_.mashiro_planner_uPtr_ =
-      std::make_unique<NeTask>(task_objs_.mashiro_planner_sPtr_->GetName(),
+  task_objs_.ne_planner_sPtr_ = std::make_shared<NePlanner>("ne_planner");
+  tasks_.ne_planner_uPtr_ =
+      std::make_unique<NeTask>(task_objs_.ne_planner_sPtr_->GetName(),
                                NeTaskType_e::WAIT_FOR_INTERVAL,
                                10ms,
-                               task_objs_.mashiro_planner_sPtr_.get(),
-                               &NeMashiroPlanner::Plan);
+                               task_objs_.ne_planner_sPtr_.get(),
+                               &NePlanner::Plan);
 
   task_objs_.rerun_debug_sPtr_ = std::make_shared<NeRerunDebug>("rerun_debug");
   tasks_.rerun_debug_uPtr_ =
       std::make_unique<NeTask>(task_objs_.rerun_debug_sPtr_->GetName(),
                                NeTaskType_e::WAIT_FOR_INTERVAL,
-                               50ms,
+                               10ms,
                                task_objs_.rerun_debug_sPtr_.get(),
                                &NeRerunDebug::DebugTask);
 
@@ -298,5 +297,4 @@ void NeAutoAim::setupTasks()
                                this,
                                &NeAutoAim::updateResult);
 }
-
 } // namespace ne_vision

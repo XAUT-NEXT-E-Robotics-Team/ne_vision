@@ -12,24 +12,7 @@ auto_aim:
     # 注意：本延迟补偿是基于detect时IMU数据仍存入的假设的。所以该值一般是ms级别
     imu_stamp_offset: 0.0
 
-  # 规划器
-  mashiro_planner:
-    # 配置MPC权重
-    q_y_pos: 100.0 # yaw
-    q_y_vel: 1.0
-    q_p_pos: 100.0 # pitch
-    q_p_vel: 1.0
-    r_y_acc: 1.0
-    r_p_acc: 1.0
-    # 配置箱式约束（这里没有位置约束，原因你猜）
-    max_y_vel: 10.0 # yaw
-    max_p_vel: 10.0 # pitch
-    max_y_acc: 20.0
-    max_p_acc: 20.0
-    # 规划器预测的额外预测时间，即从最新IMU数据开始后需要后推的时间
-    # 改时间主要包含 1. 后续算法延迟 2. 通讯延迟 3. 电控响应延迟 4. 拨弹丸延迟
-    # 规划器期望的是，在弹丸出射的那一刻时，云台的位姿态。因为飞行已经被考虑
-    additional_predict_time: 0.0
+  # 观测器
   tracker_3d:
     sion_model:
       # 初始参数
@@ -38,9 +21,9 @@ auto_aim:
       init_max_count_value: 15 # 多少帧后进行评估和选择
       init_alpha: 0.4 # 累积代价的低通滤波系数，越大越重视历史
       # ESIKF参数
-      var_a_min: 0.5
+      var_a_min: 0.1
       var_a_max: 100
-      var_beta_min: 0.5
+      var_beta_min: 0.1
       var_beta_max: 15
       q_scale_rate: 0.1 # 过程噪声缩放调节率，越小越平滑（低通滤波）
       var_z: 0.01
@@ -62,6 +45,22 @@ auto_aim:
         nis: false # NIS统计量
         dis: false # 距离
         model_idx: false # 多假设模型索引
+
+  # 规划器
+  ne_planner:
+    isla:
+      waypoint_num: 20 # 路点数，必须大于等于 2
+      waypoint_T: 0.01 # 路点间隔，单位秒，必须大于 0
+      sample_num: 20 # 每段内部采样数（不含路点），允许为 0
+      w_p_yaw: 1.0 # yaw 位置代价权重，必须大于 0
+      w_p_pitch: 1.0 # pitch 位置代价权重，必须大于 0
+      w_a_yaw: 0.000001 # yaw 加速度代价权重，必须大于 0
+      w_a_pitch: 0.0000001 # pitch 加速度代价权重，必须大于 0
+      last_traj_valid_delta: 0.1 # 上次轨迹有效时间，秒，范围 [0, waypoint_T * (waypoint_num - 1)]
+    # 规划器预测的额外预测时间，即从最新IMU数据开始后需要后推的时间
+    # 改时间主要包含 1. 后续算法延迟 2. 通讯延迟 3. 电控响应延迟 4. 拨弹丸延迟
+    # 规划器期望的是，在弹丸出射的那一刻时，云台的位姿态。因为飞行已经被考虑
+    additional_predict_time: 0.0
 
 # rerun可视化调试相关
 rerun_debug:

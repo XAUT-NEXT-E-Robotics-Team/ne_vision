@@ -56,7 +56,7 @@
 #include "ne_vision/detector/ne_detector.hpp"
 #include "ne_vision/tracker/ne_tracker_2d.hpp"
 #include "ne_vision/tracker/ne_tracker_3d.hpp"
-#include "ne_vision/planner/ne_mashiro_planner.hpp"
+#include "ne_vision/planner/ne_planner.hpp"
 #include "ne_vision/debug/ne_rerun_debug.hpp"
 
 namespace ne_vision
@@ -164,7 +164,7 @@ private:
     std::unique_ptr<NeTask> detector_uPtr_;
     std::unique_ptr<NeTask> tracker_2d_uPtr_;
     std::unique_ptr<NeTask> tracker_3d_uPtr_;
-    std::unique_ptr<NeTask> mashiro_planner_uPtr_;
+    std::unique_ptr<NeTask> ne_planner_uPtr_;
     std::unique_ptr<NeTask> rerun_debug_uPtr_;
     std::unique_ptr<NeTask> gimbal_result_uPtr_;  // 监听 gimbal_control_ref
   } tasks_;
@@ -174,7 +174,7 @@ private:
     std::shared_ptr<NeDetector>       detector_sPtr_;
     std::shared_ptr<NeTracker2D>      tracker_2d_sPtr_;
     std::shared_ptr<NeTracker3D>      tracker_3d_sPtr_;
-    std::shared_ptr<NeMashiroPlanner> mashiro_planner_sPtr_;
+    std::shared_ptr<NePlanner>       ne_planner_sPtr_;
     std::shared_ptr<NeRerunDebug>     rerun_debug_sPtr_;
   } task_objs_;
 

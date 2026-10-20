@@ -24,7 +24,7 @@ graph TD
     H -->|关联视觉与位姿| I(3D 装甲板 Armor 3D)
     I --> J(3D Tracker)
     J -->|结合全量历史 IMU 计算 Fast State| K(Aim Traj 包含 Predictor)
-    K --> L(Mashiro Planner)
+    K --> L(NE Planner)
     L -->|弹道解算与额外预测| M(最终云台控制指令)
 ```
 
@@ -67,7 +67,7 @@ sequenceDiagram
 
 ## 4. 弹道解算期的预测 (Planner Prediction)
 
-当包含有 `Fast State` 的预测器到达 `NeMashiroPlanner` 后，规划器只负责对其进行**未来**时间的预测。
+当包含有 `Fast State` 的预测器到达 `NePlanner` 后，规划器只负责对其进行**未来**时间的预测。
 预测的总未来时间包含：
 $$ t_{predict} = t_{additional\_delay} + t_{flytime} $$
 

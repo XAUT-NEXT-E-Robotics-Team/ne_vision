@@ -21,85 +21,74 @@ Com_ps* BallisticModel::judgeK1()
   // std::cout << Com_ptr_->K1 << std::endl;
   return Com_ptr_;
 }
-float BallisticModel::Cal_OssneHeight(float x, float cal_pitch)
-{
-  Com_ptr_->ft = (float)(exp(x * Com_ptr_->K1) - 1) /
-                 (Com_ptr_->K1 * cos(cal_pitch) * Com_ptr_->muzzle_v);
-  // std::cout<<Com_ptr_ -> ft << std::endl;
-  float OssneHeight =
-      (float)(sin(cal_pitch) * Com_ptr_->muzzle_v * Com_ptr_->ft) -
-      0.5 * GRAVITY * pow(Com_ptr_->ft, 2);
-  // std::cout<<OssneHeight <<std::endl;
-  return OssneHeight;
-}
-float BallisticModel::get_ft(float x, float cal_pitch)
-{
-  Com_ptr_->ft = (float)(exp(x * Com_ptr_->K1) - 1) /
-                 (Com_ptr_->K1 * cos(cal_pitch) * Com_ptr_->muzzle_v);
-  return Com_ptr_->ft;
-}
-float BallisticModel::Cal_TargetposPitch(float x,
-                                         float OssneHeight,
-                                         float x_offset,
-                                         float Ossne_offset)
-{
-  // 局部变量
-  int   count = 0;
-  float aim_ossne = OssneHeight;
-  float cal_pitch = 0; // 迭代的初始角度为零
-  float Drop_OssneHeight = 0;
-  float Actual_error = 0;
 
+bool BallisticModel::Cal_OssneHeight(double  x,
+                                     double  cal_pitch,
+                                     double& ossne_height)
+{
+  ossne_height = 0.0;
+  double flight_time = 0.0;
+  if (!get_ft(x, cal_pitch, flight_time))
+    return false;
+
+  ossne_height = std::sin(cal_pitch) * Com_ptr_->muzzle_v * flight_time -
+                 0.5 * GRAVITY * flight_time * flight_time;
+  return std::isfinite(ossne_height);
+}
+
+bool BallisticModel::get_ft(double x, double cal_pitch, double& flight_time)
+{
+  constexpr double kMinDenominator = 1e-12;
+  flight_time = 0.0;
+  if (!Com_ptr_ || !std::isfinite(x) || !std::isfinite(cal_pitch) ||
+      !std::isfinite(Com_ptr_->K1) || !std::isfinite(Com_ptr_->muzzle_v))
+    return false;
+
+  const double denominator =
+      Com_ptr_->K1 * std::cos(cal_pitch) * Com_ptr_->muzzle_v;
+  if (std::abs(denominator) < kMinDenominator)
+    return false;
+
+  flight_time = std::expm1(x * Com_ptr_->K1) / denominator;
+  if (!std::isfinite(flight_time))
+    return false;
+
+  Com_ptr_->ft = flight_time;
+  return true;
+}
+
+bool BallisticModel::Cal_TargetposPitch(double  x,
+                                        double  ossne_height,
+                                        double  x_offset,
+                                        double  ossne_offset,
+                                        double& cal_pitch)
+{
+  cal_pitch = 0.0;
+  if (!std::isfinite(x) || !std::isfinite(ossne_height) ||
+      !std::isfinite(x_offset) || !std::isfinite(ossne_offset))
+    return false;
+
+  double aim_ossne = ossne_height;
   for (int i = 0; i < MAX_ITERATION_COUNT; i++)
   {
-    cal_pitch = atan2(aim_ossne, x); // 计算角度
-    // 考虑偏移
-    Drop_OssneHeight = Cal_OssneHeight(
-        x - (cos(cal_pitch) * x_offset - sin(cal_pitch) * Ossne_offset),
-        cal_pitch);                                // 根据模型计算落点高度
-    Actual_error = OssneHeight - Drop_OssneHeight; // 更新误差
-    aim_ossne = aim_ossne + Actual_error * ITERATE_SCALE_FACTOR; // 误差补偿
-    count++;
-    if (fabs(Actual_error) < PRECISION)
-    {
+    cal_pitch = std::atan2(aim_ossne, x);
+    double drop_ossne_height = 0.0;
+    const double flight_distance =
+        x - (std::cos(cal_pitch) * x_offset -
+             std::sin(cal_pitch) * ossne_offset);
+    if (!Cal_OssneHeight(flight_distance, cal_pitch, drop_ossne_height))
+      return false;
+
+    const double error = ossne_height - drop_ossne_height;
+    aim_ossne += error * ITERATE_SCALE_FACTOR;
+    if (!std::isfinite(aim_ossne) || !std::isfinite(error))
+      return false;
+    if (std::abs(error) < PRECISION)
       break;
-    }
-    // printf("x = %f,原始pitch = %f,pitch = %f,迭代次数 = %d\n",
-    //        x,
-    //        -atan2(OssneHeight, x) * 180 / 3.14,
-    //        -(cal_pitch * 180 / 3.14),
-    //        count);
-  }
-  return -cal_pitch;
-}
-
-void BallisticModel::Cal_BulletPosition(float            pitch,
-                                        float            time_s,
-                                        float            x_offset,
-                                        Eigen::Vector3d& pos)
-{
-  pos.setZero();
-  if (std::abs(Com_ptr_->muzzle_v) < 0.1f || Com_ptr_->K1 < 1e-6f)
-  {
-    return;
   }
 
-  // 弹道学公式：水平飞行距离 x_flight = ln(1 + t * K1 * v0 * cos(pitch)) / K1
-  float flight_x =
-      logf(1.0f + time_s * Com_ptr_->K1 * Com_ptr_->muzzle_v * cosf(pitch)) /
-      Com_ptr_->K1;
-  // 弹道学公式：竖直下落距离 z_flight = v0 * sin(pitch) * t - 0.5 * g * t^2
-  float flight_z = Com_ptr_->muzzle_v * sinf(pitch) * time_s -
-                   0.5f * GRAVITY * time_s * time_s;
-
-  // 考虑弹丸并不是从云台直接发射，需加上云台到枪口的偏移(沿枪管方向x_offset)
-  float x_total = flight_x + x_offset * cosf(pitch);
-  float z_total = flight_z + x_offset * sinf(pitch);
-
-  // 设为 Eigen(x,y,z) 只不过y项为0
-  // （如果在云台/世界系，往往将水平面视为 X, 垂直平面视为 Z, 横向视为 Y）
-  pos.x() = x_total;
-  pos.y() = 0.0;
-  pos.z() = z_total;
+  cal_pitch = -cal_pitch;
+  return std::isfinite(cal_pitch);
 }
+
 } // namespace YUKINO

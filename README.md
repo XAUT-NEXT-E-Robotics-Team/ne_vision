@@ -65,7 +65,7 @@ python3 nv.py run mt_auto_aim_video_test  # 视频测试
 
 ## 文档索引
 
-- [仿同济 MPC 轨迹规划器 (mashiro_planner)](docs/mashiro_planner.md)
+- [目标预测与弹道补偿规划器 (ne_planner)](docs/ne_planner.md)
 - [Sion 卡尔曼滤波追踪模型 (sion_model)](docs/sion_model.md)
 - [PnP 优化与协方差矩阵 (pnp_optimize_and_cov)](docs/pnp_optimize_and_cov.md)
 - [开发者备忘录 / Memo (memo)](docs/memo.md)
@@ -92,17 +92,6 @@ double yaw_diff = std::abs(math::WrapToPi(armor_yaw - gimbal_yaw));
 ```
 
 预测阶段始终选背面装甲板，导致瞄准方向完全相反。
-
-#### 2. MPC 输出被丢弃 — `ne_mashiro_planner.cpp:306`
-
-```cpp
-// 正确（被注释）：
-// gimbal_control_ref_o.yaw_ref = work_ptr->x(0, 1);
-// 实际使用原始预测值，TinyMPC 求解结果被忽略：
-gimbal_control_ref_o.yaw_ref = gimbal_control_ref_o.debug.aim_yaw;
-```
-
-轨迹规划完全失效，云台收到无平滑的阶跃参考值。
 
 #### 6. 弹道全局状态数据竞争 — `ballistic_slove.cpp:4`
 

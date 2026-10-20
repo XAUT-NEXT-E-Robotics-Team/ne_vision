@@ -32,7 +32,6 @@
 // Description:
 // 串口回环性能测试：接收cmd=0x01，立即回环发送cmd=0x02
 
-#include <Eigen/src/Core/Matrix.h>
 #include <atomic>
 #include <chrono>
 #include <thread>
@@ -60,6 +59,12 @@ struct GimbalInputProtocol_t
 };
 struct GimbalControlProtocol_t
 {
+  // 自瞄状态
+  // bit 0: 自瞄状态工作是否正常（1 正常 0 失效）
+  // bit 1: 轨迹有效性（1 轨迹有效可参考 0
+  // 轨迹无效，轨迹无效一般是没有跟踪到目标）
+  uint8_t state;
+
   // 期望轨迹，注意：相对IMU系，未考虑ROLL
   float yaw;
   float pitch;
