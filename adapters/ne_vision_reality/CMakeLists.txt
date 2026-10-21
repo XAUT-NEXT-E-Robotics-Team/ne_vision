@@ -60,10 +60,6 @@ endforeach()
 
 add_executable(ne_vision_reality ${NE_VISION_REALITY_SOURCES} ${NE_VISION_REALITY_HEADERS})
 target_link_libraries(ne_vision_reality PRIVATE ne_vision ne_serial_driver ne_hik_driver)
-set_target_properties(ne_vision_reality PROPERTIES
-    BUILD_RPATH   "/opt/MVS/lib/64"
-    INSTALL_RPATH "/opt/MVS/lib/64"
-)
 target_compile_features(ne_vision_reality PRIVATE cxx_std_20)
 target_include_directories(ne_vision_reality PRIVATE include)
 
