@@ -166,16 +166,16 @@ private:
     std::unique_ptr<NeTask> tracker_3d_uPtr_;
     std::unique_ptr<NeTask> ne_planner_uPtr_;
     std::unique_ptr<NeTask> rerun_debug_uPtr_;
-    std::unique_ptr<NeTask> gimbal_result_uPtr_;  // 监听 gimbal_control_ref
+    std::unique_ptr<NeTask> gimbal_result_uPtr_; // 监听 gimbal_control_ref
   } tasks_;
 
   struct
   {
-    std::shared_ptr<NeDetector>       detector_sPtr_;
-    std::shared_ptr<NeTracker2D>      tracker_2d_sPtr_;
-    std::shared_ptr<NeTracker3D>      tracker_3d_sPtr_;
-    std::shared_ptr<NePlanner>       ne_planner_sPtr_;
-    std::shared_ptr<NeRerunDebug>     rerun_debug_sPtr_;
+    std::shared_ptr<NeDetector>   detector_sPtr_;
+    std::shared_ptr<NeTracker2D>  tracker_2d_sPtr_;
+    std::shared_ptr<NeTracker3D>  tracker_3d_sPtr_;
+    std::shared_ptr<NePlanner>    ne_planner_sPtr_;
+    std::shared_ptr<NeRerunDebug> rerun_debug_sPtr_;
   } task_objs_;
 
   /* === 状态 === */
@@ -188,6 +188,9 @@ private:
 
   std::shared_ptr<GimbalCallback_t> gimbal_cb_sPtr_;
   mutable std::mutex                cb_mtx_;
+
+  /* === 时间相关 === */
+  double imu_later_time_ = 0.0; // IMU数据比图像数据晚的时间，单位秒
 
   /* === Spin() 阻塞机制 === */
 

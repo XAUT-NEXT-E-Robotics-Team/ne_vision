@@ -429,12 +429,6 @@ void NeSionModel::checkMultipleModel(const Models_t& models)
 void NeSionModel::adaptiveQAndDivergenceCheck(ModelStatus_t& model, double nis)
 {
 
-  // TODO: 发散检测
-  // if (nis > params_.divergence_threshold)
-  //   model.divergence_count++;
-  // else
-  //   model.divergence_count = 0;
-
   // 硬性条件发散检测
   if (model.esikf_data.x.omega >= params_.max_omega ||
       model.esikf_data.x.omega <= -params_.max_omega ||

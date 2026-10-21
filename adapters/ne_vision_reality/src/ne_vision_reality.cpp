@@ -37,76 +37,102 @@
 #include <thread>
 #include <filesystem>
 #include <fstream>
+#include <map>
+
+#include <yaml-cpp/yaml.h>
 
 #include "ne_serial_driver/ne_serial_driver.hpp"
 #include "ne_hik_driver/ne_hik_driver.hpp"
 #include "ne_vision/utils/ne_log.hpp"
+#include "ne_vision/utils/ne_debug.hpp"
 #include "ne_vision/ne_auto_aim.hpp"
 #include "ne_vision/utils/ne_math.hpp"
+#include "ne_vision/utils/ne_tools.hpp"
+#include "ne_vision/utils/ne_task.hpp"
+#include "ne_vision_reality/ne_serial_protocol.hpp"
 
-#pragma pack(push, 1)
-struct GimbalInputProtocol_t
+// 虚拟云台设置：角度单位为弧度，弹速单位为 m/s。
+#define SIM_GIMBAL_YAW          0.0
+#define SIM_GIMBAL_PITCH        0.0
+#define SIM_GIMBAL_COLOR        'R'
+#define SIM_GIMBAL_BULLET_SPEED 20.0
+
+// 虚拟传感发送：固定 roll = 0，角速度、加速度均为零。
+void GenerateVirtualSerialData(ne_vision::NeAutoAim* auto_aim)
 {
-  // 下面分别是：四元数，角速度，加速度
-  // 坐标系为 x 向前，y 向左，z 向上（右手系），与 IMU 坐标系一致
-  float q[4];
-  float gyro[3];
-  float acc[3];
-
-  // 我们的颜色和弹速
-  char  out_color;
-  float bullet_speed;
-};
-struct GimbalControlProtocol_t
-{
-  // 自瞄状态
-  // bit 0: 自瞄状态工作是否正常（1 正常 0 失效）
-  // bit 1: 轨迹有效性（1 轨迹有效可参考 0
-  // 轨迹无效，轨迹无效一般是没有跟踪到目标）
-  uint8_t state;
-
-  // 期望轨迹，注意：相对IMU系，未考虑ROLL
-  float yaw;
-  float pitch;
-  float yaw_v;
-  float pitch_v;
-
-  // 命中概率，用户火控
-  // 沿当前轨迹运动时子弹命中的概率
-  // 0 表示没目标
-  // 未实装
-  uint8_t hit_probability;
-};
-#pragma pack(pop)
-
-std::string GetExecutablePath()
-{
-  return std::filesystem::canonical("/proc/self/exe").parent_path().string();
+  auto_aim->UpdateRobotInfo(SIM_GIMBAL_COLOR, SIM_GIMBAL_BULLET_SPEED);
+  auto_aim->UpdateImu(Eigen::Vector3d::Zero(),
+                      Eigen::Vector3d::Zero(),
+                      ne_vision::math::EulerToQuaternion(
+                          0.0, SIM_GIMBAL_PITCH, SIM_GIMBAL_YAW));
 }
 
 int main()
 {
   using namespace ne_vision;
   using namespace ne_vision::drivers;
+  using namespace ne_vision_reality;
 
   // 找配置文件
-  auto exe_path = GetExecutablePath();
-  auto config_path =
-      exe_path + "/../share/ne_vision_reality/config/config.yaml";
+  auto exe_dir = GetExecutableDirStr();
+  auto config_path = exe_dir + "/../share/ne_vision_reality/config/config.yaml";
+
+  auto hardware_config_path =
+      exe_dir + "/../share/ne_vision_reality/config/hardware.yaml";
 
   // 初始化自瞄
   NeAutoAim auto_aim;
 
-  // 初始化串口
-  NeSerialDriver serial_driver("/tmp/ttyV1", BaudRate_e::B_115200);
-
-  // 初始化HIK
+  // 读参数
+  std::string         serial_port;
+  BaudRate_e          baud_rate;
   NeHikDriverParams_t hik_params;
-  hik_params.pixel_format = NeHikPixelFormat_e::BGR8;
-  hik_params.width = 1440;
-  hik_params.height = 1080;
-  hik_params.exposure_us = 8000.0f;
-  hik_params.gain_db = 16.0f;
+  bool                use_sim_serial = false;
+  try
+  {
+    const auto config = YAML::LoadFile(hardware_config_path);
+    const auto serial = config["hardware"]["serial"];
+    use_sim_serial = serial["use_sim_serial"].as<bool>();
+    serial_port = serial["port"].as<std::string>();
+    NV_ASSERT(!serial_port.empty() && "hardware.serial.port must not be empty");
+    const int baud = serial["baud_rate"].as<int>();
+    NV_ASSERT((baud == 9600 || baud == 57600 || baud == 115200 ||
+               baud == 230400 || baud == 460800 || baud == 921600) &&
+              "Unsupported hardware.serial.baud_rate");
+    baud_rate = static_cast<BaudRate_e>(baud);
+
+    const auto camera = config["hardware"]["camera"];
+    const std::map<std::string, NeHikPixelFormat_e> pixel_formats = {
+        {"AUTO", NeHikPixelFormat_e::AUTO},
+        {"MONO8", NeHikPixelFormat_e::MONO8},
+        {"BAYER_RG8", NeHikPixelFormat_e::BAYER_RG8},
+        {"BAYER_BG8", NeHikPixelFormat_e::BAYER_BG8},
+        {"BAYER_GB8", NeHikPixelFormat_e::BAYER_GB8},
+        {"BAYER_GR8", NeHikPixelFormat_e::BAYER_GR8},
+        {"RGB8", NeHikPixelFormat_e::RGB8},
+        {"BGR8", NeHikPixelFormat_e::BGR8},
+    };
+    const auto format = camera["pixel_format"].as<std::string>();
+    NV_ASSERT(pixel_formats.contains(format) &&
+              "Unsupported hardware.camera.pixel_format");
+    hik_params.pixel_format = pixel_formats.at(format);
+    hik_params.width = camera["width"].as<int>();
+    hik_params.height = camera["height"].as<int>();
+    hik_params.exposure_us = camera["exposure_us"].as<float>();
+    hik_params.gain_db = camera["gain_db"].as<float>();
+    hik_params.watchdog_ms = camera["watchdog_ms"].as<int>();
+    hik_params.retry_interval_ms = camera["retry_interval_ms"].as<int>();
+  }
+  catch (const std::exception& e)
+  {
+    NV_ERROR("Failed to load hardware config from {}: {}",
+             hardware_config_path,
+             e.what());
+    return 1;
+  }
+
+  // 初始化串口
+  NeSerialDriver serial_driver(serial_port, baud_rate);
 
   // 相机和相机回调
   NeHikDriver hik_driver(
@@ -116,7 +142,7 @@ int main()
       },
       hik_params);
 
-  // 串口回调：仅接收数据
+  // 串口回调：仅接收数据，真实使用串口时
   auto input_protocol_h =
       serial_driver.NewProtocolHandler<GimbalInputProtocol_t>(0x01);
   input_protocol_h->AddCallBack([&](const auto& msg) {
@@ -126,9 +152,24 @@ int main()
     auto_aim.UpdateRobotInfo(msg.out_color, msg.bullet_speed);
   });
 
+  NeTask virtual_gimbal_task("virtual_gimbal",
+                             NeTaskType_e::WAIT_FOR_INTERVAL,
+                             std::chrono::milliseconds(10),
+                             &auto_aim,
+                             GenerateVirtualSerialData);
+
   // gimbal控制输出回调
   auto_aim.SetGimbalCallback([&](const auto& ref) {
+    if (use_sim_serial)
+      return;
+
     GimbalControlProtocol_t output_msg;
+
+    if (ref.state == NeAutoAimState_e::AIMING)
+      output_msg.state = 0b00000011; // 自瞄状态工作正常，轨迹有效
+    else
+      output_msg.state = 0b00000001; // 自瞄状态工作正常，轨迹无效
+
     output_msg.yaw = math::WrapToPi(ref.control_ref.yaw);
     output_msg.pitch = math::WrapToPi(ref.control_ref.pitch);
     output_msg.yaw_v = math::WrapToPi(ref.control_ref.yaw_v);
@@ -141,14 +182,19 @@ int main()
 
   // 启动
   hik_driver.Open();
-  serial_driver.Open();
+  if (!use_sim_serial)
+    serial_driver.Open();
+  else
+    virtual_gimbal_task.Start();
   auto_aim.Start(config_path);
-
   auto_aim.Spin();
 
   // 停止
+  if (!use_sim_serial)
+    serial_driver.Stop();
+  else
+    virtual_gimbal_task.Stop();
   auto_aim.Stop();
-  serial_driver.Stop();
   hik_driver.Stop();
 
   return 0;

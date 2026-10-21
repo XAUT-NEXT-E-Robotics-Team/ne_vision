@@ -76,8 +76,12 @@ void NeAutoAim::UpdateImu(const Eigen::Vector3d&    acc,
     NV_WARN("AutoAim not running, drop IMU");
     return;
   }
+
   interfaces::NeImuData_t msg;
   msg.receive_stamp = std::chrono::steady_clock::now();
+  msg.receive_stamp +=
+      std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+          std::chrono::duration<double>(imu_later_time_));
   msg.acc = acc;
   msg.gyro = gyro;
   msg.quat = quat;
@@ -103,8 +107,8 @@ void NeAutoAim::UpdateRobotInfo(char our_color, double bullet_velocity)
 
   if (our_color != 'R' && our_color != 'B')
   {
-    NV_WARN("our_color '{}' invalid, set to 'N'", our_color);
-    our_color = 'N';
+    NV_WARN("our_color '{}' invalid, set to 'R'", our_color);
+    our_color = 'R';
   }
 
   interfaces::NeRobotState_t msg;
@@ -142,6 +146,10 @@ void NeAutoAim::Start(std::string config_file_path)
   }
 
   setupTasks();
+
+  // 读取imu_later_time
+  imu_later_time_ = NV_PARAM["auto_aim"]["main"]["imu_later_time"].as<double>(
+      imu_later_time_);
 
   // 是否启用debug，如果启用则开启调试线程
   if (NV_PARAM["rerun_debug"]["enable"].as<bool>())

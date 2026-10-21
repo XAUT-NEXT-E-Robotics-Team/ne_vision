@@ -33,6 +33,10 @@
 //
 
 #include <vector>
+#include <iomanip>
+#include <locale>
+#include <map>
+#include <sstream>
 
 #include "ne_vision/debug/ne_rerun_debug.hpp"
 #include "ne_vision/debug/ne_debug_def.hpp"
@@ -41,10 +45,13 @@
 #include "ne_vision/interfaces/ne_armors_3d.hpp"
 #include "ne_vision/interfaces/ne_frame_input.hpp"
 #include "ne_vision/interfaces/ne_gimbal_control_ref.hpp"
+#include "ne_vision/interfaces/ne_robot_state.hpp"
 #include "ne_vision/ne_channals.hpp"
+#include "ne_vision/utils/ne_math.hpp"
 #include "ne_vision/utils/ne_param.hpp"
 #include "ne_vision/utils/ne_tools.hpp"
 #include "ne_vision/utils/ne_tools.hpp"
+#include "ne_vision/utils/ne_code_profiler.hpp"
 
 namespace ne_vision
 {
@@ -322,7 +329,86 @@ void NeRerunDebug::DebugTask()
                         gimbal_control_ref.control_stamp);
   }
 
-  // 画时间信息，包括每次的运算时间和运算频率
+  // 画时间信息，包括每次的运算时间和运算频率，以及云台等其他信息
+  // GPT完成
+  interfaces::NeImuData_t    imu_data;
+  interfaces::NeRobotState_t robot_state;
+  bool                       is_received_ok = true;
+  is_received_ok &= NV_CHANNELS.imu_data_sPtr()->Receive(imu_data);
+  is_received_ok &= NV_CHANNELS.robot_state_sPtr()->Receive(robot_state);
+  if (is_received_ok)
+  {
+    const char*     color = robot_state.our_color == 'R'   ? "Red"
+                            : robot_state.our_color == 'B' ? "Blue"
+                                                           : "Unknown";
+    const double    yaw = math::QuaternionToYaw(imu_data.quat);
+    const double    pitch = math::QuaternionToPitch(imu_data.quat);
+    const bool      valid_rates = std::abs(std::cos(pitch)) > 1e-6;
+    Eigen::Vector3d rates = Eigen::Vector3d::Zero();
+    if (valid_rates)
+      rates =
+          math::BodyAngularVelocityToEulerRates(imu_data.quat, imu_data.gyro);
+
+    const auto number = [](double value, int precision) {
+      if (!std::isfinite(value))
+        return std::string("—");
+      std::ostringstream out;
+      out.imbue(std::locale::classic());
+      out << std::fixed << std::setprecision(precision) << value;
+      return out.str();
+    };
+    const auto frequency = [&](double interval) {
+      return interval > 0.0 ? number(1.0 / interval, 1) : std::string("—");
+    };
+
+    // 排序后输出，避免模块行随注册顺序发生变化。
+    std::map<std::string, NeCodeProfiler::ResultData_t> profiles;
+    NeCodeProfiler::ForEach(
+        [&](const std::string& name, NeCodeProfiler& profiler) {
+          profiles.emplace(name, profiler.GetResult());
+        });
+
+    std::ostringstream markdown;
+    markdown << "### Robot State\n\n"
+             << "| Color | Bullet speed (m/s) |\n"
+             << "|:--|--:|\n"
+             << "| " << color << " | " << number(robot_state.bullet_speed, 1)
+             << " |\n\n"
+             << "### Gimbal\n\n"
+             << "| Axis | Position (rad) | Velocity (rad/s) |\n"
+             << "|:--|--:|--:|\n"
+             << "| Yaw | " << number(yaw, 3) << " | "
+             << (valid_rates ? number(rates.z(), 3) : "—") << " |\n"
+             << "| Pitch | " << number(pitch, 3) << " | "
+             << (valid_rates ? number(rates.y(), 3) : "—") << " |\n\n"
+             << "### Performance\n\n"
+             << "| Module | Time (ms) | Avg time (ms) | Rate (Hz) | Avg rate "
+                "(Hz) |\n"
+             << "|:--|--:|--:|--:|--:|\n";
+    for (const auto& [module, result] : profiles)
+    {
+      std::string label;
+      for (char c : module)
+      {
+        if (c == '|')
+          label += "\\|";
+        else if (c == '\n' || c == '\r')
+          label += ' ';
+        else
+          label += c;
+      }
+      markdown << "| " << label << " | "
+               << number(result.GetLastDurationS() * 1000.0, 3) << " | "
+               << number(result.GetAvgDurationS() * 1000.0, 3) << " | "
+               << frequency(result.GetLastIntervalS()) << " | "
+               << frequency(result.GetAvgIntervalS()) << " |\n";
+    }
+    markdown
+        << "\nAverages: ~1 s window. Rate = 1 / interval. — = unavailable.\n";
+    NV_RERUN_REC.LogMarkdown(name_ + NVD_DEBUG_P + "/status",
+                             markdown.str(),
+                             imu_data.receive_stamp);
+  }
 }
 
 } // namespace ne_vision

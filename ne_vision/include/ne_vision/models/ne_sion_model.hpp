@@ -354,21 +354,10 @@ private:
       omega_dead_band = param["omega_dead_band"].as<double>();
 
       // 发散检测参数
-      divergence_threshold = param["divergence_threshold"].as<double>();
       max_divergence_count = param["max_divergence_count"].as<int>();
       max_R = param["max_R"].as<double>();
       min_R = param["min_R"].as<double>();
       max_omega = param["max_omega"].as<double>();
-
-      // 调试参数
-      debug.enable = param["debug"]["enable"].as<bool>();
-      debug.yaw = param["debug"]["yaw"].as<bool>();
-      debug.omega = param["debug"]["omega"].as<bool>();
-      debug.R = param["debug"]["R"].as<bool>();
-      debug.Q_var = param["debug"]["Q_var"].as<bool>();
-      debug.nis = param["debug"]["nis"].as<bool>();
-      debug.dis = param["debug"]["dis"].as<bool>();
-      debug.model_idx = param["debug"]["model_idx"].as<bool>();
 
       // 参数合理性检查
       if (init_R <= 0)
@@ -435,9 +424,6 @@ private:
 
     /* === 发散检测参数 === */
 
-    // 卡方发散阈值
-    // 自由度为4，显著性水平为0.99的卡方分布临界值
-    double divergence_threshold = 13.28;
     // 连续多少帧发散就认为模型发散了
     int max_divergence_count = 5;
     // 最大可接受半径，单位米
@@ -446,18 +432,6 @@ private:
     double min_R = 0.1;
     // 最大可接受角速度，包括反向，单位rad/s
     double max_omega = 25.0;
-
-    struct
-    {
-      bool enable;
-      bool yaw;
-      bool omega;
-      bool R;
-      bool Q_var;
-      bool nis;
-      bool dis;
-      bool model_idx;
-    } debug;
 
   } params_;
 

@@ -5,8 +5,8 @@
 ## 一、参数 `NeHikDriverParams_t`
 
 | 字段             | 类型    | 默认   | 说明      |
-
-| `serial_number` | string | `""` | 指定相机序列号。**目前留空 = 用枚举到的第一台**
+| --- | --- | --- | --- |
+| `serial_number` | string | `""` | 指定相机序列号。**目前留空 = 用枚举到的第一台** |
 | `exposure_us`   | float | 5000 | 曝光时间，单位微秒。仅 `auto_exposure=false` 时生效 |
 | `gain_db`       | float | 0 | 增益，单位 dB。仅 `auto_gain=false` 时生效 |
 | `auto_exposure` | bool  | false | 自动曝光
