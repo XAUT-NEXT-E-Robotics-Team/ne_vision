@@ -37,6 +37,7 @@
 #include <termios.h>
 #include <unistd.h>
 #include <cerrno>
+#include <cstring>
 #include <vector>
 #ifdef __APPLE__
 #include <IOKit/serial/ioss.h>
@@ -312,9 +313,23 @@ void NeSerialDriver::Stop()
 bool NeSerialDriver::Transmit(uint8_t* buffer, int write_size)
 {
   if (!is_open_.load(std::memory_order_acquire))
+  {
+    NV_WARN("Serial TX on {} failed: port is not open", port_);
     return false;
+  }
   int     fd  = fd_.load(std::memory_order_acquire);
   ssize_t ret = ::write(fd, buffer, write_size);
+  if (ret < 0)
+  {
+    const int error = errno;
+    NV_WARN("Serial TX on {} failed: fd={}, errno={} ({})",
+            port_, fd, error, std::strerror(error));
+  }
+  else if (ret != write_size)
+  {
+    NV_WARN("Serial TX on {} incomplete: wrote {} of {} bytes",
+            port_, ret, write_size);
+  }
   return ret == write_size;
 }
 
@@ -323,11 +338,19 @@ static int openPort(const std::string& port, BaudRate_e baud_rate)
 {
   int fd = ::open(port.c_str(), O_RDWR | O_NOCTTY | O_NONBLOCK);
   if (fd < 0)
+  {
+    const int error = errno;
+    NV_WARN("Serial open {} failed: errno={} ({})",
+            port, error, std::strerror(error));
     return -1;
+  }
 
   termios tty{};
   if (tcgetattr(fd, &tty) != 0)
   {
+    const int error = errno;
+    NV_WARN("Serial tcgetattr on {} failed: errno={} ({})",
+            port, error, std::strerror(error));
     ::close(fd);
     return -1;
   }
@@ -356,6 +379,9 @@ static int openPort(const std::string& port, BaudRate_e baud_rate)
 
   if (tcsetattr(fd, TCSANOW, &tty) != 0)
   {
+    const int error = errno;
+    NV_WARN("Serial tcsetattr on {} failed: errno={} ({})",
+            port, error, std::strerror(error));
     ::close(fd);
     return -1;
   }
@@ -366,6 +392,9 @@ static int openPort(const std::string& port, BaudRate_e baud_rate)
     speed_t custom = static_cast<speed_t>(baud_rate);
     if (ioctl(fd, IOSSIOSPEED, &custom) < 0)
     {
+      const int error = errno;
+      NV_WARN("Serial IOSSIOSPEED on {} failed: errno={} ({})",
+              port, error, std::strerror(error));
       ::close(fd);
       return -1;
     }

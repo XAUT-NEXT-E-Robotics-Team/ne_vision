@@ -1,7 +1,7 @@
 # 自瞄核心算法相关
 auto_aim:
   main:
-    imu_later_time: 0.0 # IMU比相机晚多少，单位秒，允许为负数
+    imu_later_time: 0.005 # IMU比相机晚多少，单位秒，允许为负数
 
   # 识别器
   detector:
@@ -28,7 +28,7 @@ auto_aim:
       var_beta_min: 0.1
       var_beta_max: 15
       q_scale_rate: 0.1 # 过程噪声缩放调节率，越小越平滑（低通滤波）
-      var_z: 0.01
+      var_z: 0.0001
       var_R: 0.0000001
       omega_dead_band: 0.3 # 低角速度死区，单位rad/s
       # 发散检测参数
@@ -64,14 +64,14 @@ hardware:
   camera:
     camera_matrix:
       # 相机内参
-      fx: 1251.0
-      fy: 1251.0
-      cx: 540.0
-      cy: 405.0
+      fx: 1793.1
+      fy: 1790.4
+      cx: 715.9494
+      cy: 549.0469
     dist_coeffs:
       # 畸变参数
-      k1: 0.0
-      k2: 0.0
+      k1: -0.08410
+      k2: 0.19610
       p1: 0.0
       p2: 0.0
       k3: 0.0
@@ -82,9 +82,9 @@ hardware:
         p: 0.0
         y: 0.0
       t: # 平移向量（米）
-        x: 0.0
-        y: 0.0
-        z: 0.0
+        x: 0.14
+        y: 0.05
+        z: 0.05
   muzzle:
     gimbal_to_muzzle:
       # 云台到枪口的变换

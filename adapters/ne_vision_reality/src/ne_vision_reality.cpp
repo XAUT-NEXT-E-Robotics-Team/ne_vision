@@ -49,6 +49,7 @@
 #include "ne_vision/utils/ne_math.hpp"
 #include "ne_vision/utils/ne_tools.hpp"
 #include "ne_vision/utils/ne_task.hpp"
+#include "ne_vision/utils/ne_code_profiler.hpp"
 #include "ne_vision_reality/ne_serial_protocol.hpp"
 
 // 虚拟云台设置：角度单位为弧度，弹速单位为 m/s。
@@ -72,6 +73,8 @@ int main()
   using namespace ne_vision;
   using namespace ne_vision::drivers;
   using namespace ne_vision_reality;
+
+  uint32_t ser_count = 0;
 
   // 找配置文件
   auto exe_dir = GetExecutableDirStr();
@@ -146,6 +149,7 @@ int main()
   auto input_protocol_h =
       serial_driver.NewProtocolHandler<GimbalInputProtocol_t>(0x01);
   input_protocol_h->AddCallBack([&](const auto& msg) {
+    NV_PROFILE_BLOCK("Serial RX");
     auto_aim.UpdateImu({msg.acc[0], msg.acc[1], msg.acc[2]},
                        {msg.gyro[0], msg.gyro[1], msg.gyro[2]},
                        {msg.q[0], msg.q[1], msg.q[2], msg.q[3]});
@@ -163,6 +167,7 @@ int main()
     if (use_sim_serial)
       return;
 
+    NV_PROFILE_BLOCK("Serial TX");
     GimbalControlProtocol_t output_msg;
 
     if (ref.state == NeAutoAimState_e::AIMING)
@@ -170,13 +175,14 @@ int main()
     else
       output_msg.state = 0b00000001; // 自瞄状态工作正常，轨迹无效
 
-    output_msg.yaw = math::WrapToPi(ref.control_ref.yaw);
-    output_msg.pitch = math::WrapToPi(ref.control_ref.pitch);
-    output_msg.yaw_v = math::WrapToPi(ref.control_ref.yaw_v);
-    output_msg.pitch_v = math::WrapToPi(ref.control_ref.pitch_v);
+    output_msg.yaw = ref.control_ref.yaw;
+    output_msg.pitch = ref.control_ref.pitch;
+    output_msg.yaw_v = ref.control_ref.yaw_v;
+    output_msg.pitch_v = ref.control_ref.pitch_v;
     // hit_probability未实装，暂置0
     output_msg.hit_probability = 0;
 
+    // 发送失败的具体原因由串口驱动记录。
     serial_driver.TransmitProtocol(0x02, output_msg);
   });
 

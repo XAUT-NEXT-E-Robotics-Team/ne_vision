@@ -48,8 +48,11 @@ struct GimbalInputProtocol_t
   float acc[3];
 
   // 我们的颜色和弹速
-  char  out_color;
-  float bullet_speed;
+  char  out_color = 'R';
+  float bullet_speed = 20;
+
+  // tmp
+  uint32_t count = 0;
 };
 struct GimbalControlProtocol_t
 {
