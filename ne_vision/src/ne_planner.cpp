@@ -192,7 +192,6 @@ void NePlanner::Plan()
                            target_xyzyaw,
                            target_angle_and_angular_v))
     {
-      NV_ERROR("Failed to predict target pose at t=%.3f", t);
       return Eigen::Vector2d(0.0, 0.0);
     }
     return target_angle_and_angular_v.head<2>();
@@ -265,7 +264,11 @@ bool NePlanner::predictTargetPose(
     Eigen::Array4d& target_angle_and_angular_v_out)
 {
   if (!predictor)
+  {
+    NV_ERROR("Failed to predict target pose: stage=null_predictor, "
+             "extra_dt={:.6f}s", extra_dt);
     return false;
+  }
 
   auto calculatePose = [&](double           delta_t,
                            Eigen::Vector3d& target_pos,
@@ -288,13 +291,30 @@ bool NePlanner::predictTargetPose(
       double height = target_pos.z();
 
       double cur_pitch = 0.0;
+      // 输出失败阶段及定位弹道异常所需的输入。
+      const auto logFailure = [&](const char* stage) {
+        NV_ERROR("Failed to predict target pose: stage={}, extra_dt={:.6f}s, "
+                 "iteration={}, fly_time={:.6f}s, target=({:.6g}, {:.6g}, {:.6g})m, "
+                 "distance={:.6g}m, pitch={:.6g}rad, bullet_speed={:.6g}m/s, "
+                 "K1={:.6g}, muzzle_x_offset={:.6g}m",
+                 stage, extra_dt, i, fly_time,
+                 target_pos.x(), target_pos.y(), target_pos.z(),
+                 distance, cur_pitch, Com_ptr_->muzzle_v, Com_ptr_->K1,
+                 params_.muzzle_x_offset);
+      };
       if (!bm_.Cal_TargetposPitch(
               distance, height, params_.muzzle_x_offset, 0.0, cur_pitch))
+      {
+        logFailure("pitch_solver");
         return false;
+      }
 
       double new_fly_time = 0.0;
       if (!bm_.get_ft(distance, cur_pitch, new_fly_time))
+      {
+        logFailure("flight_time_solver");
         return false;
+      }
 
       pitch = cur_pitch;
 

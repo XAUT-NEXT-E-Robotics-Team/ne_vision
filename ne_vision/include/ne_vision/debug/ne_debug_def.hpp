@@ -94,4 +94,4 @@
 #define NVD_PLANNER_REF_PITCH_P   NVD_PLANNER_P + "/ref_pitch"
 
 // 调试信息
-#define NVD_DEBUG_P NVD_NUMERIC_P "/debug"
+#define NVD_DEBUG_P "/debug"

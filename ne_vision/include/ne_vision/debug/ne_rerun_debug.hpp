@@ -36,6 +36,8 @@
 
 #include <opencv2/ml.hpp>
 #include <string>
+#include <chrono>
+#include <optional>
 
 namespace ne_vision
 {
@@ -53,6 +55,21 @@ public:
 private:
   std::string name_;
   bool        run_once_flag_ = false;
+
+  using Stamp = std::chrono::steady_clock::time_point;
+  // 各数据源独立去重；首次数据（包括零时间戳）也允许发送。
+  static bool IsNewStamp(Stamp stamp, const std::optional<Stamp>& last)
+  {
+    return !last || stamp > *last;
+  }
+
+  std::optional<Stamp> last_frame_stamp_;
+  std::optional<Stamp> last_armor2d_stamp_;
+  std::optional<Stamp> last_armor3d_stamp_;
+  std::optional<Stamp> last_aim_state_stamp_;
+  std::optional<Stamp> last_control_stamp_;
+  std::optional<Stamp> last_status_imu_stamp_;
+  std::optional<Stamp> last_status_robot_stamp_;
 
   struct
   {

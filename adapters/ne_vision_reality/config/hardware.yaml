@@ -5,7 +5,7 @@ hardware:
     port: "/tmp/ttyV1"
     baud_rate: 115200 # 支持 9600、57600、115200、230400、460800、921600
   camera:
-    pixel_format: BAYER_GR8 # AUTO、MONO8、BAYER_RG8、BAYER_BG8、BAYER_GB8、BAYER_GR8、RGB8、BGR8
+    pixel_format: BGR8 # AUTO、MONO8、BAYER_RG8、BAYER_BG8、BAYER_GB8、BAYER_GR8、RGB8、BGR8
     width: 1440 # 像素，0 表示保持相机默认值
     height: 1080 # 像素，0 表示保持相机默认值
     exposure_us: 8000.0 # 曝光时间，微秒

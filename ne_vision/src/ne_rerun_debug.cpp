@@ -78,7 +78,11 @@ void NeRerunDebug::DebugTask()
 
   // 画图 + 内参数发布
   interfaces::NeFrameInput_t msg;
-  if (NV_CHANNELS.frame_input_sPtr()->Receive(msg) && !msg.frame.Empty())
+  const auto frame_stamp = NV_CHANNELS.frame_input_sPtr()->GetNewestStamp();
+  // 先检查通道时间，避免未更新时仍深拷贝整张图像；读取后再次检查实际帧。
+  if (frame_stamp && IsNewStamp(*frame_stamp, last_frame_stamp_) &&
+      NV_CHANNELS.frame_input_sPtr()->Receive(msg) && !msg.frame.Empty() &&
+      IsNewStamp(msg.cap_stamp, last_frame_stamp_))
   {
     // 等待第一次有效图像接收到后，根据实际情况发布一次相机和图像参数
     if (!run_once_flag_)
@@ -111,12 +115,15 @@ void NeRerunDebug::DebugTask()
     }
 
     NV_RERUN_REC.LogCvMat(name_ + NVD_CAMERA_FRAME_P, msg.frame, msg.cap_stamp);
+    last_frame_stamp_ = msg.cap_stamp;
   }
 
   // 画识别器标注
   interfaces::NeArmors2D_t armors_2d;
-  if (NV_CHANNELS.armor2d_sPtr()->Receive(armors_2d))
+  if (NV_CHANNELS.armor2d_sPtr()->Receive(armors_2d) &&
+      IsNewStamp(armors_2d.cap_stamp, last_armor2d_stamp_))
   {
+    last_armor2d_stamp_ = armors_2d.cap_stamp;
     std::vector<std::vector<Eigen::Vector2d>> groups;
     for (const auto& armor : armors_2d.armors)
     {
@@ -133,8 +140,10 @@ void NeRerunDebug::DebugTask()
 
   // 画2D trakcer结果（3D，IMU系），并写tf
   interfaces::NeArmors3D_t armors_3d;
-  if (NV_CHANNELS.armor3d_sPtr()->Receive(armors_3d))
+  if (NV_CHANNELS.armor3d_sPtr()->Receive(armors_3d) &&
+      IsNewStamp(armors_3d.cap_stamp, last_armor3d_stamp_))
   {
+    last_armor3d_stamp_ = armors_3d.cap_stamp;
     // 发布imu到相机系的TF
     NV_RERUN_REC.LogTF(name_ + NVD_IMU_P,
                        NVD_GIMBAL_N,
@@ -192,8 +201,10 @@ void NeRerunDebug::DebugTask()
   // 画3D tracker结果（3D，IMU系）
   // 这里不用维护TF，由上面那个维护
   interfaces::NeAimState_t aim_state;
-  if (NV_CHANNELS.aim_state_sPtr()->Receive(aim_state))
+  if (NV_CHANNELS.aim_state_sPtr()->Receive(aim_state) &&
+      IsNewStamp(aim_state.cap_stamp, last_aim_state_stamp_))
   {
+    last_aim_state_stamp_ = aim_state.cap_stamp;
     if (aim_state.has_target && aim_state.debug.all_armors.size() >= 3)
     {
       // 绘制内容
@@ -306,8 +317,10 @@ void NeRerunDebug::DebugTask()
   //      比如你计算ns后的预期落点只能在ns后的照片中才能体现。
   //      如果我们能够捕获到ns后的实际落点和预期落点的差异，就可以针对性的调整延迟。
   interfaces::NeGimbalControlRef_t gimbal_control_ref;
-  if (NV_CHANNELS.gimbal_control_ref_sPtr()->Receive(gimbal_control_ref))
+  if (NV_CHANNELS.gimbal_control_ref_sPtr()->Receive(gimbal_control_ref) &&
+      IsNewStamp(gimbal_control_ref.control_stamp, last_control_stamp_))
   {
+    last_control_stamp_ = gimbal_control_ref.control_stamp;
     NV_RERUN_REC.LogF64(name_ + NVD_PLANNER_REF_YAW_P,
                         gimbal_control_ref.yaw_ref,
                         gimbal_control_ref.control_stamp);
@@ -332,12 +345,17 @@ void NeRerunDebug::DebugTask()
   // 画时间信息，包括每次的运算时间和运算频率，以及云台等其他信息
   // GPT完成
   interfaces::NeImuData_t    imu_data;
-  interfaces::NeRobotState_t robot_state;
+  NeChannelData_t<interfaces::NeRobotState_t> robot_state_raw;
   bool                       is_received_ok = true;
   is_received_ok &= NV_CHANNELS.imu_data_sPtr()->Receive(imu_data);
-  is_received_ok &= NV_CHANNELS.robot_state_sPtr()->Receive(robot_state);
-  if (is_received_ok)
+  is_received_ok &= NV_CHANNELS.robot_state_sPtr()->ReceiveRaw(robot_state_raw);
+  if (is_received_ok &&
+      (IsNewStamp(imu_data.receive_stamp, last_status_imu_stamp_) ||
+       IsNewStamp(robot_state_raw.header.stamp, last_status_robot_stamp_)))
   {
+    last_status_imu_stamp_ = imu_data.receive_stamp;
+    last_status_robot_stamp_ = robot_state_raw.header.stamp;
+    const auto& robot_state = robot_state_raw.data;
     const char*     color = robot_state.our_color == 'R'   ? "Red"
                             : robot_state.our_color == 'B' ? "Blue"
                                                            : "Unknown";

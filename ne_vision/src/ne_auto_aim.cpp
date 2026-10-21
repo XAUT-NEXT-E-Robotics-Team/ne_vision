@@ -293,7 +293,7 @@ void NeAutoAim::setupTasks()
   tasks_.rerun_debug_uPtr_ =
       std::make_unique<NeTask>(task_objs_.rerun_debug_sPtr_->GetName(),
                                NeTaskType_e::WAIT_FOR_INTERVAL,
-                               10ms,
+                               50ms,
                                task_objs_.rerun_debug_sPtr_.get(),
                                &NeRerunDebug::DebugTask);
 

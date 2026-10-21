@@ -180,12 +180,12 @@ NeTracker2D::NeTracker2D(const std::string& name)
 void NeTracker2D::Tarck2D()
 {
 
-  if (!armors_2d_c_sPtr_->Receive(armors_2d_))
-  {
-    // 不会发生吧，除非把任务触发方式设置错了。
-    NV_WARN("Failed to receive 2D armors, skip this frame.");
-    return;
-  }
+  // if (!armors_2d_c_sPtr_->Receive(armors_2d_))
+  // {
+  //   // 不会发生吧，除非把任务触发方式设置错了。
+  //   NV_WARN("Failed to receive 2D armors, skip this frame.");
+  //   return;
+  // }
 
   // 清一下
   armors_3d_.armors.clear();
@@ -378,7 +378,7 @@ bool NeTracker2D::armors2dImuSync()
 
   if (result == NeChannelSyncResult_e::NOT_READY)
   {
-    NV_WARN("Data not enough to process.");
+    NV_WARN("SYNC: Data not enough to process.");
     return false;
   }
   else
