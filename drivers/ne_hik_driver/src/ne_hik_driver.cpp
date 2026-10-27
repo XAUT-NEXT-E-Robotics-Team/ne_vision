@@ -56,6 +56,100 @@ NeHikDriver::~NeHikDriver()
   Stop();
 }
 
+// 图像方向处理 
+
+namespace detail
+{
+
+// 返回补翻代码：2=不翻，-1=XY，1=X，0=Y。
+int ComputeSoftwareFlipCode(bool rotate_180,
+                            bool hardware_reverse_x,
+                            bool hardware_reverse_y)
+{
+  const bool need_reverse_x = rotate_180 != hardware_reverse_x;
+  const bool need_reverse_y = rotate_180 != hardware_reverse_y;
+
+  if (!need_reverse_x && !need_reverse_y)
+    return 2;
+  if (need_reverse_x && need_reverse_y)
+    return -1;
+  return need_reverse_x ? 1 : 0;
+}
+
+// 按代码补翻；无需处理时直接返回原帧，避免复制。
+cv::Mat* ApplySoftwareFlip(cv::Mat& frame,
+                           int      flip_code,
+                           cv::Mat& flip_buffer)
+{
+  if (flip_code == 2)
+    return &frame;
+
+  cv::flip(frame, flip_buffer, flip_code);
+  return &flip_buffer;
+}
+
+} // namespace detail
+
+// 设置相机布尔节点，并读回实际值。
+static bool setBoolAndReadBack(void*       handle,
+                               const char* key,
+                               bool        desired,
+                               bool&       actual)
+{
+  actual = false;
+  const int set_ret = MV_CC_SetBoolValue(handle, key, desired);
+
+  bool      readback = false;
+  const int get_ret  = MV_CC_GetBoolValue(handle, key, &readback);
+  if (get_ret == MV_OK)
+    actual = readback;
+  else if (set_ret == MV_OK)
+    actual = desired;
+
+  return set_ret == MV_OK && actual == desired;
+}
+
+void NeHikDriver::configureImageOrientation()
+{
+  const bool rotate_180 =
+      cfg_.image_orientation == NeHikImageOrientation_e::ROTATE_180;
+
+  bool actual_x = false;
+  bool actual_y = false;
+  const bool configured_x =
+      setBoolAndReadBack(handle_, "ReverseX", rotate_180, actual_x);
+  const bool configured_y =
+      setBoolAndReadBack(handle_, "ReverseY", rotate_180, actual_y);
+
+  const int software_flip_code = detail::ComputeSoftwareFlipCode(
+      rotate_180, actual_x, actual_y);
+  software_flip_code_.store(software_flip_code, std::memory_order_release);
+
+  const char* hardware_flip =
+      actual_x && actual_y ? "X+Y" : actual_x ? "X" : actual_y ? "Y" : "无";
+  const char* software_flip =
+      software_flip_code == 2   ? "无"
+      : software_flip_code == -1 ? "X+Y"
+      : software_flip_code == 1  ? "X"
+                                 : "Y";
+
+  if (rotate_180 && (!configured_x || !configured_y))
+  {
+    NV_WARN("[{}] 方向未完全硬件生效：硬件={} 软件={}",
+            name_,
+            hardware_flip,
+            software_flip);
+  }
+  else
+  {
+    NV_INFO("[{}] 方向={} 硬件={} 软件={}",
+            name_,
+            rotate_180 ? "倒装" : "正装",
+            hardware_flip,
+            software_flip);
+  }
+}
+
 
 
 void NeHikDriver::Open()//打开看门狗线程
@@ -187,9 +281,7 @@ bool NeHikDriver::openDevice()//打开相机（含初始化）
   if (cfg_.height > 0)
     MV_CC_SetIntValueEx(handle_, "Height", cfg_.height);
 
-
-
-
+  configureImageOrientation();
 
 // 注册异常回调：设备断开时 SDK 会调用它
   MV_CC_RegisterExceptionCallBack(handle_, hikExceptionCallback, this);
@@ -325,7 +417,11 @@ void NeHikDriver::onFrame(void* frame_out)//包装与翻译图像
     break;
   }
 
-  callback_(frame_mat, std::chrono::steady_clock::now());
+  cv::Mat* output = detail::ApplySoftwareFlip(
+      frame_mat,
+      software_flip_code_.load(std::memory_order_acquire),
+      software_flip_buffer_);
+  callback_(*output, std::chrono::steady_clock::now());
 
   // 回调返回后，frame_mat 析构，但它没有拥有数据，所以不会释放 SDK 的内存
 }

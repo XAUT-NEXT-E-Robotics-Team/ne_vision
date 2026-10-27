@@ -29,6 +29,12 @@ enum class NeHikPixelFormat_e
   BGR8,
 };
 
+enum class NeHikImageOrientation_e
+{
+  NORMAL,      // 正装
+  ROTATE_180,  // 倒装，最终画面旋转 180°
+};
+
 struct NeHikDriverParams_t
 {
   std::string serial_number = "";     // 空 = 使用枚举到的第一台相机
@@ -36,6 +42,8 @@ struct NeHikDriverParams_t
   float       gain_db       = 0.0f;    // 增益，单位 dB
   bool        auto_exposure = false;
   bool        auto_gain     = false;
+  NeHikImageOrientation_e image_orientation =
+      NeHikImageOrientation_e::NORMAL;
 
   // 分辨率：0 = 不修改，保持相机默认值
   int width  = 0;
@@ -96,6 +104,9 @@ private:
 
   bool openDevice();
 
+  // 配置相机端翻转，并计算主机需补翻的方向。
+  void configureImageOrientation();
+
   // 只释放设备句柄，不做 SDK 全局反初始化
   void closeHandle(bool stop_grabbing = true);
 
@@ -118,6 +129,10 @@ private:
   std::atomic<int64_t> last_frame_ns_{0};
 
   std::atomic<bool> device_lost_{false};
+
+  // 主机端需要补翻的方向。2 = 不需要软件翻转。
+  std::atomic<int> software_flip_code_{2};
+  cv::Mat          software_flip_buffer_;
 
   void watchdogLoop(std::stop_token st);
 

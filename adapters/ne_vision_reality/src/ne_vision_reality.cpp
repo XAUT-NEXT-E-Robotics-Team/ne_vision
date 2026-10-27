@@ -102,6 +102,7 @@ int main()
   hik_params.height = 1080;
   hik_params.exposure_us = 8000.0f;
   hik_params.gain_db = 16.0f;
+  hik_params.image_orientation = NeHikImageOrientation_e::NORMAL;// 此处选择相机正反，NORMAL为正，ROTATE_180为反。
 
   // 相机和相机回调
   NeHikDriver hik_driver(
