@@ -92,7 +92,7 @@ private:
       Eigen::Matrix4d cov;
     } imu_to_armor;
 
-    NeArmors3D_t::Armor3D_t::Debug_t debug_info;
+    // NeArmors3D_t::Armor3D_t::Debug_t debug_info;
   };
 
   struct TrackerAim_t
@@ -127,7 +127,7 @@ private:
   bool armors2dImuSync();
   void transformToImuFrame();
   void lmOptimize();
-  void reprojectAndFillDebugInfo();
+  // void reprojectAndFillDebugInfo();
 
   std::string name_;
 
@@ -138,6 +138,8 @@ private:
   NeArmors2D_t armors_2d_;
   NeArmors3D_t armors_3d_;
   NeImuData_t  imu_data_;
+
+  NeTranslation imu_to_camera_;
 
   TrackerAim_t current_aim_;
 
@@ -206,6 +208,8 @@ private:
 
   // 识别误差表征图像点识别的不确定性，不是重投影误差
   double detector_variance_;
+
+  std::chrono::steady_clock::time_point last_cap_stamp_;
 };
 
 } // namespace ne_vision

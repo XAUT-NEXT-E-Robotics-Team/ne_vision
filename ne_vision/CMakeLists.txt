@@ -96,26 +96,6 @@ target_include_directories(${PROJECT_NAME} PUBLIC include)
 target_compile_features(${PROJECT_NAME} PUBLIC cxx_std_20)
 
 add_subdirectory(3rds/yaml-cpp)
-add_subdirectory(3rds/TinyMPC)
-
-# 拦截并过滤掉tinympcstatic库中的Eigen包含路径 BY AI
-get_target_property(TINYMPC_INCLUDES tinympcstatic INTERFACE_INCLUDE_DIRECTORIES)
-if(TINYMPC_INCLUDES)
-    set(TINYMPC_CLEANED_INCLUDES "")
-    foreach(INC_DIR IN LISTS TINYMPC_INCLUDES)
-        # 如果路径里不包含 "Eigen"，就保留下来
-        if(NOT "${INC_DIR}" MATCHES "Eigen")
-            list(APPEND TINYMPC_CLEANED_INCLUDES "${INC_DIR}")
-        endif()
-    endforeach()
-    # 把过滤后的纯净路径重新设置回去
-    set_target_properties(tinympcstatic PROPERTIES INTERFACE_INCLUDE_DIRECTORIES "${TINYMPC_CLEANED_INCLUDES}")
-endif()
-
-# 动态生成一个仅包含基础库的 Eigen.h 供外部包含 tinympc 宏时使用，以规避冲突
-file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/generated_includes/Eigen.h" "#pragma once\n#include <Eigen/Core>\n#include <Eigen/LU>\n")
-target_include_directories(${PROJECT_NAME} PUBLIC "${CMAKE_CURRENT_BINARY_DIR}/generated_includes")
-
 # 强依赖RERUN
 message(STATUS "[ne_vision] Rerun debug is enabled.
     Rerun SDK will be integrated for enhanced debugging capabilities.")
@@ -140,7 +120,6 @@ target_link_libraries(
     spdlog::spdlog
     Eigen3::Eigen
     yaml-cpp
-    tinympcstatic
 )
 
 if(NV_USE_TENSORRT)
@@ -200,4 +179,3 @@ install_resource(
 #     message(STATUS "[ne_vision] Start building GDExtension for godot sim...")
 #     include(cmake/build_gdextension.cmake)
 # endif()
-

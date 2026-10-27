@@ -49,6 +49,9 @@ namespace interfaces
 
 struct NeArmors2D_t
 {
+
+  // 注意 NeArmors2D 无法进行插值
+
   // Timestamp of the captured frame
   std::chrono::steady_clock::time_point cap_stamp;
 

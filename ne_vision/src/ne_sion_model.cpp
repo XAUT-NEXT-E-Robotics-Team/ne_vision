@@ -40,8 +40,6 @@
 
 #include "ne_vision/ballistic_compensation/ballistic_slove.hpp"
 
-#include "ne_vision/debug/ne_vision_visualization.hpp"
-#include "ne_vision/utils/ne_rerun_debug.hpp"
 #include "ne_vision/ne_channals.hpp"
 #include <Eigen/src/Core/Matrix.h>
 #include <vector>
@@ -55,17 +53,25 @@ namespace sion
 
 /* === AIM PREDICTOR 用来后续规划器预测 === */
 
-void NeSionAimPredictor::Init()
+bool NeSionAimPredictor::Init()
 {
   if (is_init_predicted_)
-    return;
+    return true;
 
-  auto current_stamp = GetCapStamp();
+  const auto cap_stamp = GetCapStamp();
 
   // 使用NV_CHANNELS直接获取所需的IMU历史数据
   auto imu_history = NV_CHANNELS.imu_data_sPtr()->GetDataSince(
-      current_stamp,
+      cap_stamp,
       [](const interfaces::NeImuData_t& imu) { return imu.receive_stamp; });
+
+  if (imu_history.empty())
+  {
+    NV_WARN("Aim predictor initialized with no IMU frames since cap_stamp!");
+    return false;
+  }
+
+  auto current_stamp = cap_stamp;
 
   // 使用所有的有效IMU历史帧进行高频全量积分，剥离滞后的延迟
   for (const auto& imu : imu_history)
@@ -93,8 +99,11 @@ void NeSionAimPredictor::Init()
 
   is_init_predicted_ = true;
 
-  // 这一个很重要
-  imu_stamp_ = current_stamp;
+  auto imu_data = imu_history.back();
+  imu_data.receive_stamp = current_stamp; // 更新为最新的IMU时间戳
+
+  UpdateNewestImuData(imu_data); // 更新最新IMU数据
+  return true;
 }
 
 void NeSionAimPredictor::Predict(double                         dt,
@@ -179,41 +188,6 @@ void NeSionModel::Update(const interfaces::NeArmors3D_t& armors)
     // NV_WARN("Model {} is diverged! Reinitializing...", current_model_idx_);
     initializeModel(armors, models_);
   }
-}
-
-void NeSionModel::DebugInfo()
-{
-  std::string prefix = GetName() + "/";
-  int         log_idx = current_model_idx_ >= 0 ? current_model_idx_ : 0;
-  const auto& model = models_.at(log_idx);
-  const auto& x = model.esikf_data.x;
-
-  if (params_.debug.yaw)
-    NV_REC_LOG(prefix + "yaw", rerun::Scalars(x.yaw));
-
-  if (params_.debug.omega)
-    NV_REC_LOG(prefix + "omega", rerun::Scalars(x.omega));
-
-  if (params_.debug.R)
-  {
-    NV_REC_LOG(prefix + "R1", rerun::Scalars(x.R1));
-    NV_REC_LOG(prefix + "R2", rerun::Scalars(x.R2));
-  }
-
-  if (params_.debug.Q_var)
-  {
-    NV_REC_LOG(prefix + "var_a", rerun::Scalars(model.current_var_a));
-    NV_REC_LOG(prefix + "var_beta", rerun::Scalars(model.current_var_beta));
-  }
-
-  if (params_.debug.nis)
-    NV_REC_LOG(prefix + "nis", rerun::Scalars(model.last_nis));
-
-  if (params_.debug.dis)
-    NV_REC_LOG(prefix + "dis", rerun::Scalars(model.last_dis));
-
-  if (params_.debug.model_idx)
-    NV_REC_LOG(prefix + "model_idx", rerun::Scalars(current_model_idx_));
 }
 
 /* === 统合函数区 === */
@@ -454,12 +428,6 @@ void NeSionModel::checkMultipleModel(const Models_t& models)
 // 发散返回True
 void NeSionModel::adaptiveQAndDivergenceCheck(ModelStatus_t& model, double nis)
 {
-
-  // TODO: 发散检测
-  // if (nis > params_.divergence_threshold)
-  //   model.divergence_count++;
-  // else
-  //   model.divergence_count = 0;
 
   // 硬性条件发散检测
   if (model.esikf_data.x.omega >= params_.max_omega ||

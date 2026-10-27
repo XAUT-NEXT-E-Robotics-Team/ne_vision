@@ -33,7 +33,7 @@
 //
 // 目标云台轨迹预测器父类（接口）
 // 用于替代传统直接传输固定点集的方式，通过面向对象的方法，让规划器动态调用预测函数，
-// 并能在传输中保证线程安全，作为轨迹的生成器给 MPC
+// 并能在传输中保证线程安全，为规划器生成预测轨迹
 // 规划器提供每个预测窗口步长内的真实角度约束。
 
 #pragma once
@@ -96,8 +96,9 @@ public:
 
   /**
    * @brief 初始化预测器（包含全量积分运算等准备工作）
+   * @return 是否已成功初始化
    */
-  virtual void Init() = 0;
+  virtual bool Init() = 0;
 
   /**
    * @brief 获取拍摄/捕捉时刻的时间戳（线程安全）
@@ -118,6 +119,15 @@ public:
   }
 
   /**
+   * @brief 获取初始化时使用的最新 IMU 数据（线程安全）
+   */
+  NeImuData_t GetNewestImuData() const
+  {
+    std::shared_lock<std::shared_mutex> lock(mtx_);
+    return newest_imu_data_;
+  }
+
+  /**
    * @brief 线程安全地更新时间戳标定
    * 在使用复用对象而不销毁重建时，可以保证并发更新的读写安全。
    */
@@ -130,11 +140,23 @@ public:
   }
 
 protected:
+  /**
+   * @brief 原子地更新最新 IMU 数据及其时间戳
+   */
+  void UpdateNewestImuData(const NeImuData_t& imu_data)
+  {
+    std::unique_lock<std::shared_mutex> lock(mtx_);
+    imu_stamp_ = imu_data.receive_stamp;
+    newest_imu_data_ = imu_data;
+  }
+
   // 时间状态管理
   std::chrono::steady_clock::time_point
       cap_stamp_; ///< 视觉原始捕捉数据的实际时间
   std::chrono::steady_clock::time_point
       imu_stamp_; ///< 预测器建立或最后一次参数更新时的最新IMU时间(并非当前时间)
+
+  NeImuData_t newest_imu_data_; ///< 初始化时使用的最新 IMU 数据
 
   // 读写锁，保证多线程安全
   mutable std::shared_mutex mtx_;

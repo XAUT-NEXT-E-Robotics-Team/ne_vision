@@ -38,7 +38,6 @@
 #include "ne_vision/interfaces/ne_imu_data.hpp"
 #include <string>
 #include <chrono>
-#include <vector>
 
 namespace ne_vision
 {
@@ -50,12 +49,6 @@ struct NeGimbalControlRef_t
 {
   // 拍摄时间，用于可视化对齐
   std::chrono::steady_clock::time_point cap_stamp;
-
-  // 目标预测后时间
-  // std::chrono::steady_clock::time_point target_predicted_stamp;
-
-  // 云台预测后时间
-  // std::chrono::steady_clock::time_point gimbal_predicted_stamp;
 
   // 控制时间：期望的云台位姿是哪个时间点的
   std::chrono::steady_clock::time_point control_stamp;
@@ -72,24 +65,13 @@ struct NeGimbalControlRef_t
   double yaw_v_ref = 0.0;
   double pitch_v_ref = 0.0;
 
-  // 保存一些数据，用于可视化调试
-  struct debug_t
+  // 调试信息
+  struct DebugInfo_t
   {
-    // 选板的装甲板pose x y z yaw
-    Eigen::Vector4d     target_armor_xyzy;
-    std::vector<double> yaw_local_traj;
-    std::vector<double> pitch_local_traj;
-
-    // 当前的pitch yaw 目标值
-    double aim_yaw = 0.0;
-    double aim_yaw_v = 0.0;
-    double aim_pitch = 0.0;
-    double aim_pitch_v = 0.0;
-
-    // 当前预测的IMU数据（为统一接口这样写，只有四元数和角速度有效，加速度无效
-    // 接收时间戳不变
-    interfaces::NeImuData_t predicted_imu_data;
-  } debug;
+    // 调试信息：期望的yaw和pitch，理想值
+    double yaw_des = 0.0;
+    double pitch_des = 0.0;
+  } debug_info;
 };
 
 } // namespace interfaces

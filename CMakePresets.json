@@ -41,7 +41,22 @@
         "DRIVER_ENABLE_NE_HIK_DRIVER": "ON",
         "ADAPTER_ENABLE_NE_VISION_GD": "OFF",
         "ADAPTER_ENABLE_NE_VISION_REALITY": "ON",
-        "USE_SYMLINK_INSTALL": "OFF"
+        "USE_SYMLINK_INSTALL": "ON"
+      }
+    },
+    {
+      "name": "all",
+      "displayName": "全部",
+      "description": "同时开启 Godot 和 Reality 适配器",
+      "inherits": "base",
+      "generator": "Ninja",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "DRIVER_ENABLE_NE_SERIAL_DRIVER": "ON",
+        "DRIVER_ENABLE_NE_HIK_DRIVER": "ON",
+        "ADAPTER_ENABLE_NE_VISION_GD": "ON",
+        "ADAPTER_ENABLE_NE_VISION_REALITY": "ON",
+        "USE_SYMLINK_INSTALL": "ON"
       }
     }
   ],
@@ -53,6 +68,10 @@
     {
       "name": "reality",
       "configurePreset": "reality"
+    },
+    {
+      "name": "all",
+      "configurePreset": "all"
     }
   ]
 }

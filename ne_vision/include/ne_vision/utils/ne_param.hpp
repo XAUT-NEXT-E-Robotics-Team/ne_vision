@@ -44,6 +44,7 @@
 
 #include "yaml-cpp/yaml.h"
 #include "ne_vision/utils/ne_log.hpp"
+#include "ne_vision/utils/ne_tools.hpp"
 
 #define NV_PARAM NeParam::Instance()
 

@@ -91,6 +91,25 @@ target_include_directories(ne_hik_driver
     PRIVATE "${MVS_INCLUDE_DIR}"
 )
 
+# Configure the SDK install runtime path here, including downstream adapters.
+# CMake infers build runtime paths from the linked SDK library.
+if(APPLE)
+    set(MVS_RUNTIME_DIR "/Library/Frameworks")
+    if(MVS_LIBRARY MATCHES "^(.*)/[^/]+\\.framework(/.*)?$")
+        set(MVS_RUNTIME_DIR "${CMAKE_MATCH_1}")
+    else()
+        get_filename_component(MVS_RUNTIME_DIR "${MVS_LIBRARY}" DIRECTORY)
+    endif()
+elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    get_filename_component(MVS_RUNTIME_DIR "${MVS_LIBRARY}" DIRECTORY)
+endif()
+
+if(DEFINED MVS_RUNTIME_DIR)
+    list(APPEND CMAKE_INSTALL_RPATH "${MVS_RUNTIME_DIR}")
+    list(REMOVE_DUPLICATES CMAKE_INSTALL_RPATH)
+    set(CMAKE_INSTALL_RPATH "${CMAKE_INSTALL_RPATH}" PARENT_SCOPE)
+endif()
+
 #####################################
 # Build and install test executable #
 #####################################
@@ -99,12 +118,5 @@ message(STATUS "[ne_hik_driver] Building test executable")
 add_executable(ne_hik_driver_test test/ne_hik_driver_test.cpp)
 target_link_libraries(ne_hik_driver_test PRIVATE ne_hik_driver)
 target_compile_features(ne_hik_driver_test PRIVATE cxx_std_20)
-
-# Embed MVS SDK lib path into binary so runtime linker finds it without ldconfig
-get_filename_component(MVS_LIB_DIR "${MVS_LIBRARY}" DIRECTORY)
-set_target_properties(ne_hik_driver_test PROPERTIES
-    INSTALL_RPATH "${MVS_LIB_DIR}"
-    BUILD_RPATH   "${MVS_LIB_DIR}"
-)
 
 install(TARGETS ne_hik_driver_test RUNTIME DESTINATION bin)

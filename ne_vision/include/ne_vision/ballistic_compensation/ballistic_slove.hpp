@@ -15,21 +15,19 @@ class BallisticModel
 public:
   BallisticModel();
   ~BallisticModel();
-  float   Cal_OssneHeight(float x,
-                          float cal_pitch); // x 为击打距离，即为aim_distance
+  bool Cal_OssneHeight(double x,
+                       double cal_pitch,
+                       double& ossne_height); // x 为击打距离，即为aim_distance
   Com_ps* judgeK1();
-  float   get_ft(float x, float cal_pitch);
-  // 需要注意的一点是弹丸并不是从云台直接的发射出去的，需要加上从云台到枪口的偏移（x方向为水平方向，Ossne为垂直方向）
-  float Cal_TargetposPitch(float x,
-                           float OssneHeight,
-                           float x_offset,
-                           float Ossne_offset); // 计算pitch
+  bool get_ft(double x, double cal_pitch, double& flight_time);
 
-  // 新增：根据pitch和飞行时间计算弹丸在相机/云台坐标系下的3D位置，通过参数pos输出
-  void Cal_BulletPosition(float            pitch,
-                          float            time_s,
-                          float            x_offset,
-                          Eigen::Vector3d& pos);
+  // 计算补偿结果pitch
+  // 需要注意的一点是弹丸并不是从云台直接的发射出去的，需要加上从云台到枪口的偏移（x方向为水平方向，Ossne为垂直方向）
+  bool Cal_TargetposPitch(double x,
+                          double ossne_height,
+                          double x_offset,
+                          double ossne_offset,
+                          double& cal_pitch); // 计算pitch
 };
 } // namespace YUKINO
 #endif
