@@ -119,6 +119,17 @@ int main()
     NV_ASSERT(pixel_formats.contains(format) &&
               "Unsupported hardware.camera.pixel_format");
     hik_params.pixel_format = pixel_formats.at(format);
+
+    const std::map<std::string, NeHikImageOrientation_e> orientations = {
+        {"NORMAL", NeHikImageOrientation_e::NORMAL},
+        {"ROTATE_180", NeHikImageOrientation_e::ROTATE_180},
+    };
+    const auto orientation =
+        camera["image_orientation"].as<std::string>();
+    NV_ASSERT(orientations.contains(orientation) &&
+              "Unsupported hardware.camera.image_orientation");
+    hik_params.image_orientation = orientations.at(orientation);
+
     hik_params.width = camera["width"].as<int>();
     hik_params.height = camera["height"].as<int>();
     hik_params.exposure_us = camera["exposure_us"].as<float>();

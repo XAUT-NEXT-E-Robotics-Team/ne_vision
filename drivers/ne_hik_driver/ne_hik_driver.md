@@ -1,6 +1,6 @@
 # ne_hik_driver 使用文档
 
-**海康相机驱动（MVS SDK）：负责打开相机、取流、像素格式转换和断线重连，每帧通过回调交给用户。它不做任何图像处理**
+**海康相机驱动（MVS SDK）：负责打开相机、取流、像素格式转换、安装方向补偿和断线重连，每帧通过回调交给用户。**
 
 ## 一、参数 `NeHikDriverParams_t`
 
@@ -15,6 +15,11 @@
 | `pixel_format`  | enum | `AUTO` | 目标像素格式，见下方说明 |
 | `watchdog_ms`   | int | 500 | 超过这时长没出图就判定掉线 |
 | `retry_interval_ms` | int | 500 | 打开/重连失败后，隔多久再试一次 |
+| `image_orientation` | enum | `NORMAL` | `NORMAL` 正装；`ROTATE_180` 倒装，最终图像旋转 180° |
+
+--倒装模式优先设置相机的 `ReverseX` 和 `ReverseY` 节点，在相机端完成 180°
+旋转，主机端不复制像素。若相机不支持其中一个或两个节点，驱动会根据读回的
+实际状态，只对缺少的方向执行软件补翻；软件补翻使用复用的图像缓冲区。
 
 --像素格式说明：「`pixel_format` 可取 `AUTO`（不改相机当前格式）、`MONO8`（灰度）、`BAYER_RG8/BG8/GB8/GR8`（拜耳原始）、`RGB8`、`BGR8`。
   回调拿到的都是 `cv::Mat`：灰度是单通道 `CV_8UC1`，其余是 3 通道 `CV_8UC3`（驱动内部统一转BGR）。**要彩色就用 `BGR8`**（相机内部转换，省主机 CPU）」
@@ -126,6 +131,12 @@ cmake --build build --target ne_hik_driver_test
 ```
 
 运行后程序会打开相机，把每一帧显示在窗口里，按 `Esc` 退出。
+
+默认使用正装模式，倒装模式通过参数启动：
+
+```bash
+./build/drivers/ne_hik_driver/ne_hik_driver_test inverted
+```
 
 注意事项：
 
