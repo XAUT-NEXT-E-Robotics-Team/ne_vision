@@ -1,21 +1,21 @@
-#include "ne_vision/detector/openvino_infer.hpp"
+#include "openvino_infer.hpp"
 
 namespace ne_vision
 {
-namespace infer
+namespace backends
 {
 
 OpenvinoInfer::OpenvinoInfer(const string& model_path_xml,
                              const string& model_path_bin,
                              const string& device)
-  : device_(device)
+    : device_(device)
 {
   input_shape = {1,
                  static_cast<unsigned long>(IMAGE_HEIGHT),
                  static_cast<unsigned long>(IMAGE_WIDTH),
                  3};
   model = core.read_model(model_path_xml, model_path_bin);
-  ppp   = new ov::preprocess::PrePostProcessor(model);
+  ppp = new ov::preprocess::PrePostProcessor(model);
   ppp->input()
       .tensor()
       .set_element_type(ov::element::u8)
@@ -28,7 +28,7 @@ OpenvinoInfer::OpenvinoInfer(const string& model_path_xml,
       .scale({255., 255., 255.});
   ppp->input().model().set_layout("NCHW");
   ppp->output().tensor().set_element_type(ov::element::f32);
-  model          = ppp->build();
+  model = ppp->build();
   compiled_model = core.compile_model(model, device);
 }
 
@@ -39,10 +39,10 @@ bool OpenvinoInfer::initModule(const std::string /*engine_or_plan_file*/,
   return compiled_model.operator bool();
 }
 
-std::vector<std::vector<Object>> OpenvinoInfer::dointerfence(
-    std::vector<cv::Mat>& frames,
-    float                 nms_threshold,
-    float                 conf_threshold)
+std::vector<std::vector<Object>>
+OpenvinoInfer::dointerfence(std::vector<cv::Mat>& frames,
+                            float                 nms_threshold,
+                            float                 conf_threshold)
 {
   std::vector<std::vector<Object>> batch_results;
 
@@ -56,14 +56,14 @@ std::vector<std::vector<Object>> OpenvinoInfer::dointerfence(
     ov::Tensor input_tensor(compiled_model.input().get_element_type(),
                             compiled_model.input().get_shape(),
                             img.data);
-    auto infer_request = compiled_model.create_infer_request();
+    auto       infer_request = compiled_model.create_infer_request();
     infer_request.set_input_tensor(input_tensor);
     infer_request.infer();
 
-    auto          output        = infer_request.get_output_tensor(0);
-    ov::Shape     output_shape  = output.get_shape();
-    const cv::Mat output_buffer(output_shape[1], output_shape[2], CV_32F,
-                                (void*)output.data<float>());
+    auto          output = infer_request.get_output_tensor(0);
+    ov::Shape     output_shape = output.get_shape();
+    const cv::Mat output_buffer(
+        output_shape[1], output_shape[2], CV_32F, (void*)output.data<float>());
 
     std::vector<cv::Rect> boxes;
     std::vector<float>    confidences;
@@ -74,7 +74,7 @@ std::vector<std::vector<Object>> OpenvinoInfer::dointerfence(
       if (confidence < conf_threshold)
         continue;
 
-      cv::Mat   color_scores   = output_buffer.row(i).colRange(9, 13);
+      cv::Mat   color_scores = output_buffer.row(i).colRange(9, 13);
       cv::Mat   classes_scores = output_buffer.row(i).colRange(13, 22);
       cv::Point class_id, color_id;
       double    score_num, score_color;
@@ -85,7 +85,7 @@ std::vector<std::vector<Object>> OpenvinoInfer::dointerfence(
         continue;
 
       Object obj;
-      obj.prob  = confidence;
+      obj.prob = confidence;
       obj.color = color_id.x;
       obj.label = class_id.x;
       for (int k = 0; k < 8; ++k)
@@ -93,9 +93,9 @@ std::vector<std::vector<Object>> OpenvinoInfer::dointerfence(
 
       obj.length = cv::norm(cv::Point2f(obj.landmarks[0] - obj.landmarks[6],
                                         obj.landmarks[1] - obj.landmarks[7]));
-      obj.width  = cv::norm(cv::Point2f(obj.landmarks[0] - obj.landmarks[2],
-                                        obj.landmarks[1] - obj.landmarks[3]));
-      obj.ratio  = obj.length / obj.width;
+      obj.width = cv::norm(cv::Point2f(obj.landmarks[0] - obj.landmarks[2],
+                                       obj.landmarks[1] - obj.landmarks[3]));
+      obj.ratio = obj.length / obj.width;
 
       float min_x = obj.landmarks[0], max_x = obj.landmarks[0];
       float min_y = obj.landmarks[1], max_y = obj.landmarks[1];
@@ -114,7 +114,8 @@ std::vector<std::vector<Object>> OpenvinoInfer::dointerfence(
     }
 
     std::vector<int> indices;
-    cv::dnn::NMSBoxes(boxes, confidences, conf_threshold, nms_threshold, indices);
+    cv::dnn::NMSBoxes(
+        boxes, confidences, conf_threshold, nms_threshold, indices);
     for (int idx : indices)
       if (idx < static_cast<int>(objects.size()))
         tmp_objects.push_back(objects[idx]);
@@ -124,5 +125,5 @@ std::vector<std::vector<Object>> OpenvinoInfer::dointerfence(
   return batch_results;
 }
 
-} // namespace infer
+} // namespace backends
 } // namespace ne_vision

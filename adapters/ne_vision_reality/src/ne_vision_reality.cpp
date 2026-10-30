@@ -34,6 +34,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <thread>
 #include <filesystem>
 #include <fstream>
@@ -150,10 +151,48 @@ int main()
       serial_driver.NewProtocolHandler<GimbalInputProtocol_t>(0x01);
   input_protocol_h->AddCallBack([&](const auto& msg) {
     NV_PROFILE_BLOCK("Serial RX");
-    auto_aim.UpdateImu({msg.acc[0], msg.acc[1], msg.acc[2]},
-                       {msg.gyro[0], msg.gyro[1], msg.gyro[2]},
-                       {msg.q[0], msg.q[1], msg.q[2], msg.q[3]});
-    auto_aim.UpdateRobotInfo(msg.out_color, msg.bullet_speed);
+
+    const Eigen::Vector3d acc(msg.acc[0], msg.acc[1], msg.acc[2]);
+    const Eigen::Vector3d gyro(msg.gyro[0], msg.gyro[1], msg.gyro[2]);
+    // 串口协议的四元数顺序为 w, x, y, z。
+    const Eigen::Quaterniond quat(msg.q[0], msg.q[1], msg.q[2], msg.q[3]);
+    const double quat_norm = quat.norm();
+
+    const bool acc_valid = acc.allFinite();
+    const bool gyro_valid = gyro.allFinite();
+    const bool quat_valid = quat.coeffs().allFinite() &&
+                            std::isfinite(quat_norm) && quat_norm > 1e-6;
+    const bool color_valid = msg.out_color == 'R' || msg.out_color == 'B';
+    const bool speed_valid = std::isfinite(msg.bullet_speed) &&
+                             msg.bullet_speed >= 0.0 && msg.bullet_speed <= 30.0;
+
+    // 各字段独立检查，保证同一帧的所有异常都能被报告。
+    if (!acc_valid)
+      NV_WARN("Invalid serial IMU acceleration: [{}, {}, {}]; expected finite values",
+              acc.x(), acc.y(), acc.z());
+    if (!gyro_valid)
+      NV_WARN("Invalid serial IMU angular velocity: [{}, {}, {}]; expected finite values",
+              gyro.x(), gyro.y(), gyro.z());
+    if (!quat_valid)
+    {
+      NV_WARN("Invalid serial IMU quaternion: wxyz=[{}, {}, {}, {}], norm={}; "
+              "expected finite values and norm > 1e-6",
+              quat.w(), quat.x(), quat.y(), quat.z(), quat_norm);
+    }
+    if (!color_valid)
+      NV_WARN("Invalid serial our_color: {}; expected ASCII R or B",
+              static_cast<unsigned int>(static_cast<unsigned char>(msg.out_color)));
+    if (!speed_valid)
+      NV_WARN("Invalid serial bullet_speed: {}; expected finite value in [0, 30] m/s",
+              msg.bullet_speed);
+
+    // IMU 和机器人信息分别决定是否发布，不用默认值替换异常数据。
+    if (acc_valid && gyro_valid && quat_valid)
+    {
+      auto_aim.UpdateImu(acc, gyro, quat.normalized());
+    }
+    if (color_valid && speed_valid)
+      auto_aim.UpdateRobotInfo(msg.out_color, msg.bullet_speed);
   });
 
   NeTask virtual_gimbal_task("virtual_gimbal",

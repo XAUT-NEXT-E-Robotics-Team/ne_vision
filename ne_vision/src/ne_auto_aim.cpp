@@ -33,6 +33,7 @@
 // Auto-aiming module 实现
 
 #include <memory>
+#include <cmath>
 #include <mutex>
 
 #include "ne_vision/ne_auto_aim.hpp"
@@ -94,22 +95,22 @@ void NeAutoAim::UpdateImu(const Eigen::Vector3d&    acc,
 
 void NeAutoAim::UpdateRobotInfo(char our_color, double bullet_velocity)
 {
-  if (bullet_velocity < 10)
+  const bool speed_valid = std::isfinite(bullet_velocity) &&
+                           bullet_velocity >= 0.0 && bullet_velocity <= 30.0;
+  const bool color_valid = our_color == 'R' || our_color == 'B';
+  if (!speed_valid)
   {
-    NV_WARN("bullet_velocity {} too low, clamped to 10", bullet_velocity);
-    bullet_velocity = 10.0;
-  }
-  else if (bullet_velocity > 30)
-  {
-    NV_WARN("bullet_velocity {} too high, clamped to 30", bullet_velocity);
-    bullet_velocity = 30.0;
+    NV_WARN("Invalid bullet_velocity: {}; expected finite value in [0, 30] m/s",
+            bullet_velocity);
   }
 
-  if (our_color != 'R' && our_color != 'B')
+  if (!color_valid)
   {
-    NV_WARN("our_color '{}' invalid, set to 'R'", our_color);
-    our_color = 'R';
+    NV_WARN("Invalid our_color: {}; expected ASCII R or B",
+            static_cast<unsigned int>(static_cast<unsigned char>(our_color)));
   }
+  if (!speed_valid || !color_valid)
+    return;
 
   interfaces::NeRobotState_t msg;
   msg.our_color = our_color;
@@ -145,6 +146,7 @@ void NeAutoAim::Start(std::string config_file_path)
     return;
   }
 
+  // 这里保证了在任务构造执行之前，所有的参数都已经加载
   setupTasks();
 
   // 读取imu_later_time

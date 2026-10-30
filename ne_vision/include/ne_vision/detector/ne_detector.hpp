@@ -35,8 +35,6 @@
 
 #pragma once
 
-#include <opencv2/core/utility.hpp>
-#include <vector>
 #include <memory>
 #include <string>
 
@@ -45,7 +43,7 @@
 #include "ne_vision/interfaces/ne_frame_input.hpp"
 #include "ne_vision/interfaces/ne_armors_2d.hpp"
 
-#include "ne_vision/detector/infer_base.hpp"
+#include "ne_vision/backends/ne_detector_backend.hpp"
 
 namespace ne_vision
 {
@@ -68,9 +66,6 @@ public:
   void Detect();
 
 private:
-  void preProcess(cv::Mat& frame);
-  void postProcess(size_t width, size_t height, NeArmors2D_t& armor_2d_s);
-
   std::string name_;
 
   NeFrameInputCsPtr_t input_c_sPtr_;
@@ -78,9 +73,7 @@ private:
 
   NeFrameInput_t frame_i_;
 
-  std::unique_ptr<infer::InferBase> infer_uPtr_;
-
-  std::array<std::string, 9> labels_to_str_;
+  std::unique_ptr<NeDetectorBackend> backend_uPtr_;
 };
 
 } // namespace ne_vision
