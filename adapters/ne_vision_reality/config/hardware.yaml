@@ -12,3 +12,4 @@ hardware:
     gain_db: 16.0 # 增益，dB
     watchdog_ms: 500 # 掉线判定时间，毫秒
     retry_interval_ms: 500 # 打开或重连失败后的重试间隔，毫秒
+    image_orientation: NORMAL # NORMAL 正装，ROTATE_180 倒装

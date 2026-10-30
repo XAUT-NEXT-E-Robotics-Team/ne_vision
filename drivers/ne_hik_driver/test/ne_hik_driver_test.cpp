@@ -33,11 +33,12 @@
 
 #include <memory>
 #include <mutex>
+#include <string_view>
 
 #include "ne_hik_driver/ne_hik_driver.hpp"
 #include "opencv2/opencv.hpp"
 
-int main()
+int main(int argc, char** argv)
 {
   // 用 mutex 保护最新帧：std::atomic<std::shared_ptr<...>> 只有 libstdc++
   // 实现了该特化，Apple 的 libc++ 不支持，因此这里用 mutex 保证跨平台。
@@ -46,6 +47,11 @@ int main()
 
   ne_vision::drivers::NeHikDriverParams_t params;
   params.pixel_format = ne_vision::drivers::NeHikPixelFormat_e::BGR8;
+  if (argc > 1 && std::string_view(argv[1]) == "inverted")
+  {
+    params.image_orientation =
+        ne_vision::drivers::NeHikImageOrientation_e::ROTATE_180;
+  }
 
   ne_vision::drivers::NeHikDriver driver(
       "test_cam",
