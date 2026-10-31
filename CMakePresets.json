@@ -3,75 +3,253 @@
   "cmakeMinimumRequired": {
     "major": 3,
     "minor": 22,
-    "patch": 0
+    "patch": 1
   },
   "configurePresets": [
     {
-      "name": "base",
-      "hidden": true,
+      "name": "godot_sim_trt",
+      "displayName": "Godot 仿真 · TensorRT / NVIDIA",
+      "description": "Godot 仿真，使用 TensorRT / NVIDIA，所有项目配置项均显式设置",
+      "generator": "Ninja",
       "binaryDir": "${sourceDir}/build",
       "cacheVariables": {
+        "CMAKE_C_COMPILER": "clang",
+        "CMAKE_CXX_COMPILER": "clang++",
+        "CMAKE_BUILD_TYPE": "Release",
         "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
         "CMAKE_COLOR_DIAGNOSTICS": "ON",
-        "CMAKE_INSTALL_PREFIX": "${sourceDir}/install"
-      }
-    },
-    {
-      "name": "godot_sim",
-      "displayName": "Godot 仿真",
-      "description": "开启 Godot 适配器并启用软链接安装资源",
-      "inherits": "base",
-      "generator": "Ninja",
-      "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_POSITION_INDEPENDENT_CODE": "ON",
+        "CMAKE_INSTALL_PREFIX": "${sourceDir}/install",
+        "DRIVER_ENABLE_NE_SERIAL_DRIVER": "OFF",
+        "DRIVER_ENABLE_NE_HIK_DRIVER": "OFF",
         "ADAPTER_ENABLE_NE_VISION_GD": "ON",
         "ADAPTER_ENABLE_NE_VISION_REALITY": "OFF",
-        "USE_SYMLINK_INSTALL": "ON"
+        "NE_VISION_DETECTOR_BACKEND": "ne_detector_adl_trt",
+        "USE_SYMLINK_INSTALL": "ON",
+        "MVS_SDK_ROOT": "/opt/MVS"
       }
     },
     {
-      "name": "reality",
-      "displayName": "Reality 硬件",
-      "description": "开启 Reality 适配器",
-      "inherits": "base",
+      "name": "godot_sim_ov",
+      "displayName": "Godot 仿真 · OpenVINO",
+      "description": "Godot 仿真，使用 OpenVINO，所有项目配置项均显式设置",
       "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build",
       "cacheVariables": {
+        "CMAKE_C_COMPILER": "clang",
+        "CMAKE_CXX_COMPILER": "clang++",
         "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
+        "CMAKE_COLOR_DIAGNOSTICS": "ON",
+        "CMAKE_POSITION_INDEPENDENT_CODE": "ON",
+        "CMAKE_INSTALL_PREFIX": "${sourceDir}/install",
+        "DRIVER_ENABLE_NE_SERIAL_DRIVER": "OFF",
+        "DRIVER_ENABLE_NE_HIK_DRIVER": "OFF",
+        "ADAPTER_ENABLE_NE_VISION_GD": "ON",
+        "ADAPTER_ENABLE_NE_VISION_REALITY": "OFF",
+        "NE_VISION_DETECTOR_BACKEND": "ne_detector_adl_ov",
+        "USE_SYMLINK_INSTALL": "ON",
+        "MVS_SDK_ROOT": "/opt/MVS"
+      }
+    },
+    {
+      "name": "godot_sim_default",
+      "displayName": "Godot 仿真 · 空检测后端 / 临时编译",
+      "description": "Godot 仿真，使用 空检测后端 / 临时编译，所有项目配置项均显式设置",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build",
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": "clang",
+        "CMAKE_CXX_COMPILER": "clang++",
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
+        "CMAKE_COLOR_DIAGNOSTICS": "ON",
+        "CMAKE_POSITION_INDEPENDENT_CODE": "ON",
+        "CMAKE_INSTALL_PREFIX": "${sourceDir}/install",
+        "DRIVER_ENABLE_NE_SERIAL_DRIVER": "OFF",
+        "DRIVER_ENABLE_NE_HIK_DRIVER": "OFF",
+        "ADAPTER_ENABLE_NE_VISION_GD": "ON",
+        "ADAPTER_ENABLE_NE_VISION_REALITY": "OFF",
+        "NE_VISION_DETECTOR_BACKEND": "ne_detector_default",
+        "USE_SYMLINK_INSTALL": "ON",
+        "MVS_SDK_ROOT": "/opt/MVS"
+      }
+    },
+    {
+      "name": "reality_trt",
+      "displayName": "Reality 硬件 · TensorRT / NVIDIA",
+      "description": "Reality 硬件，使用 TensorRT / NVIDIA，所有项目配置项均显式设置",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build",
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": "clang",
+        "CMAKE_CXX_COMPILER": "clang++",
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
+        "CMAKE_COLOR_DIAGNOSTICS": "ON",
+        "CMAKE_POSITION_INDEPENDENT_CODE": "ON",
+        "CMAKE_INSTALL_PREFIX": "${sourceDir}/install",
         "DRIVER_ENABLE_NE_SERIAL_DRIVER": "ON",
         "DRIVER_ENABLE_NE_HIK_DRIVER": "ON",
         "ADAPTER_ENABLE_NE_VISION_GD": "OFF",
         "ADAPTER_ENABLE_NE_VISION_REALITY": "ON",
-        "USE_SYMLINK_INSTALL": "ON"
+        "NE_VISION_DETECTOR_BACKEND": "ne_detector_adl_trt",
+        "USE_SYMLINK_INSTALL": "ON",
+        "MVS_SDK_ROOT": "/opt/MVS"
       }
     },
     {
-      "name": "all",
-      "displayName": "全部",
-      "description": "同时开启 Godot 和 Reality 适配器",
-      "inherits": "base",
+      "name": "reality_ov",
+      "displayName": "Reality 硬件 · OpenVINO",
+      "description": "Reality 硬件，使用 OpenVINO，所有项目配置项均显式设置",
       "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build",
       "cacheVariables": {
+        "CMAKE_C_COMPILER": "clang",
+        "CMAKE_CXX_COMPILER": "clang++",
         "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
+        "CMAKE_COLOR_DIAGNOSTICS": "ON",
+        "CMAKE_POSITION_INDEPENDENT_CODE": "ON",
+        "CMAKE_INSTALL_PREFIX": "${sourceDir}/install",
+        "DRIVER_ENABLE_NE_SERIAL_DRIVER": "ON",
+        "DRIVER_ENABLE_NE_HIK_DRIVER": "ON",
+        "ADAPTER_ENABLE_NE_VISION_GD": "OFF",
+        "ADAPTER_ENABLE_NE_VISION_REALITY": "ON",
+        "NE_VISION_DETECTOR_BACKEND": "ne_detector_adl_ov",
+        "USE_SYMLINK_INSTALL": "ON",
+        "MVS_SDK_ROOT": "/opt/MVS"
+      }
+    },
+    {
+      "name": "reality_default",
+      "displayName": "Reality 硬件 · 空检测后端 / 临时编译",
+      "description": "Reality 硬件，使用 空检测后端 / 临时编译，所有项目配置项均显式设置",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build",
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": "clang",
+        "CMAKE_CXX_COMPILER": "clang++",
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
+        "CMAKE_COLOR_DIAGNOSTICS": "ON",
+        "CMAKE_POSITION_INDEPENDENT_CODE": "ON",
+        "CMAKE_INSTALL_PREFIX": "${sourceDir}/install",
+        "DRIVER_ENABLE_NE_SERIAL_DRIVER": "ON",
+        "DRIVER_ENABLE_NE_HIK_DRIVER": "ON",
+        "ADAPTER_ENABLE_NE_VISION_GD": "OFF",
+        "ADAPTER_ENABLE_NE_VISION_REALITY": "ON",
+        "NE_VISION_DETECTOR_BACKEND": "ne_detector_default",
+        "USE_SYMLINK_INSTALL": "ON",
+        "MVS_SDK_ROOT": "/opt/MVS"
+      }
+    },
+    {
+      "name": "all_trt",
+      "displayName": "Godot + Reality · TensorRT / NVIDIA",
+      "description": "Godot + Reality，使用 TensorRT / NVIDIA，所有项目配置项均显式设置",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build",
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": "clang",
+        "CMAKE_CXX_COMPILER": "clang++",
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
+        "CMAKE_COLOR_DIAGNOSTICS": "ON",
+        "CMAKE_POSITION_INDEPENDENT_CODE": "ON",
+        "CMAKE_INSTALL_PREFIX": "${sourceDir}/install",
         "DRIVER_ENABLE_NE_SERIAL_DRIVER": "ON",
         "DRIVER_ENABLE_NE_HIK_DRIVER": "ON",
         "ADAPTER_ENABLE_NE_VISION_GD": "ON",
         "ADAPTER_ENABLE_NE_VISION_REALITY": "ON",
-        "USE_SYMLINK_INSTALL": "ON"
+        "NE_VISION_DETECTOR_BACKEND": "ne_detector_adl_trt",
+        "USE_SYMLINK_INSTALL": "ON",
+        "MVS_SDK_ROOT": "/opt/MVS"
+      }
+    },
+    {
+      "name": "all_ov",
+      "displayName": "Godot + Reality · OpenVINO",
+      "description": "Godot + Reality，使用 OpenVINO，所有项目配置项均显式设置",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build",
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": "clang",
+        "CMAKE_CXX_COMPILER": "clang++",
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
+        "CMAKE_COLOR_DIAGNOSTICS": "ON",
+        "CMAKE_POSITION_INDEPENDENT_CODE": "ON",
+        "CMAKE_INSTALL_PREFIX": "${sourceDir}/install",
+        "DRIVER_ENABLE_NE_SERIAL_DRIVER": "ON",
+        "DRIVER_ENABLE_NE_HIK_DRIVER": "ON",
+        "ADAPTER_ENABLE_NE_VISION_GD": "ON",
+        "ADAPTER_ENABLE_NE_VISION_REALITY": "ON",
+        "NE_VISION_DETECTOR_BACKEND": "ne_detector_adl_ov",
+        "USE_SYMLINK_INSTALL": "ON",
+        "MVS_SDK_ROOT": "/opt/MVS"
+      }
+    },
+    {
+      "name": "all_default",
+      "displayName": "Godot + Reality · 空检测后端 / 临时编译",
+      "description": "Godot + Reality，使用 空检测后端 / 临时编译，所有项目配置项均显式设置",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build",
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": "clang",
+        "CMAKE_CXX_COMPILER": "clang++",
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
+        "CMAKE_COLOR_DIAGNOSTICS": "ON",
+        "CMAKE_POSITION_INDEPENDENT_CODE": "ON",
+        "CMAKE_INSTALL_PREFIX": "${sourceDir}/install",
+        "DRIVER_ENABLE_NE_SERIAL_DRIVER": "ON",
+        "DRIVER_ENABLE_NE_HIK_DRIVER": "ON",
+        "ADAPTER_ENABLE_NE_VISION_GD": "ON",
+        "ADAPTER_ENABLE_NE_VISION_REALITY": "ON",
+        "NE_VISION_DETECTOR_BACKEND": "ne_detector_default",
+        "USE_SYMLINK_INSTALL": "ON",
+        "MVS_SDK_ROOT": "/opt/MVS"
       }
     }
   ],
   "buildPresets": [
     {
-      "name": "godot_sim",
-      "configurePreset": "godot_sim"
+      "name": "godot_sim_trt",
+      "configurePreset": "godot_sim_trt"
     },
     {
-      "name": "reality",
-      "configurePreset": "reality"
+      "name": "godot_sim_ov",
+      "configurePreset": "godot_sim_ov"
     },
     {
-      "name": "all",
-      "configurePreset": "all"
+      "name": "godot_sim_default",
+      "configurePreset": "godot_sim_default"
+    },
+    {
+      "name": "reality_trt",
+      "configurePreset": "reality_trt"
+    },
+    {
+      "name": "reality_ov",
+      "configurePreset": "reality_ov"
+    },
+    {
+      "name": "reality_default",
+      "configurePreset": "reality_default"
+    },
+    {
+      "name": "all_trt",
+      "configurePreset": "all_trt"
+    },
+    {
+      "name": "all_ov",
+      "configurePreset": "all_ov"
+    },
+    {
+      "name": "all_default",
+      "configurePreset": "all_default"
     }
   ]
 }

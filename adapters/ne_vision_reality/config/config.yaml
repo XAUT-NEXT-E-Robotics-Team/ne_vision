@@ -5,8 +5,8 @@ auto_aim:
 
   # 识别器
   detector:
-    adl_ov:
-      model_path: "/Users/ziyu/codes/ne_vision/install/share/ne_vision/model/0526"
+    adl:
+      model_path: "<SHARE_DIR>/ne_vision/model/0526"
 
   # tracker 2d
   tracker_2d:
@@ -58,7 +58,7 @@ auto_aim:
 rerun_debug:
   enable: true
   type: "online" # 可选：online or file
-  path: "127.0.0.1:9876/proxy" # online模式下的rerun server地址，file模式下的rerun文件路径
+  path: "rerun+http://127.0.0.1:9876/proxy" # online模式下的rerun server地址，file模式下的rerun文件路径
   name: "nv" # rerun可视化调试的根节点名称
 
 hardware:

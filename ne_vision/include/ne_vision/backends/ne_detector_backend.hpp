@@ -54,6 +54,9 @@ namespace ne_vision
 
 struct NeDetectorBackendRes_t
 {
+  void Clear() { armors.clear(); }
+
+  // 有没有识别到取决于armors是否为空
   struct Armor_t
   {
     Eigen::Vector2d center;
@@ -75,6 +78,7 @@ public:
   NeDetectorBackend() = default;
   virtual ~NeDetectorBackend() = default;
 
+  // 不过有没有装甲板，只要不是错误就返回true
   virtual bool
   Detect(const cv::Mat& img, char our_color, NeDetectorBackendRes_t& res) = 0;
 

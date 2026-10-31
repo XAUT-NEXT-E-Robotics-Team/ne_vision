@@ -513,16 +513,16 @@ struct NeChannelSyncSlot
   bool has_interpolation = false;
 };
 
-template <typename... MsgType>
+template <typename... MsgTypes>
 class NeChannelSynchronizer
 {
 private:
-  using SlotTuple_t = std::tuple<NeChannelSyncSlot<MsgType>...>;
+  using SlotTuple_t = std::tuple<NeChannelSyncSlot<MsgTypes>...>;
 
 public:
   explicit NeChannelSynchronizer(
-      std::shared_ptr<NeChannel<MsgType>>... channel_sptr)
-      : slots_(NeChannelSyncSlot<MsgType>{std::move(channel_sptr)}...)
+      std::shared_ptr<NeChannel<MsgTypes>>... channel_sptr)
+      : slots_(NeChannelSyncSlot<MsgTypes>{std::move(channel_sptr)}...)
   {
     // 遍历tuple，检查指针并初始化数据
     detail::NeTraverseTuple(slots_, [&]<typename T>(const T& slot) {

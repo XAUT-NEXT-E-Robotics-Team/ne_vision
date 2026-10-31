@@ -59,6 +59,9 @@ endforeach()
 #####################
 
 add_library(ne_serial_driver STATIC ${NE_SERIAL_DRIVER_SOURCES} ${NE_SERIAL_DRIVER_HEADERS})
-target_link_libraries(ne_serial_driver PUBLIC ne_vision)
+target_link_libraries(ne_serial_driver PUBLIC
+    ne_vision
+    atomic
+)
 target_compile_features(ne_serial_driver PUBLIC cxx_std_20)
 target_include_directories(ne_serial_driver PUBLIC include)

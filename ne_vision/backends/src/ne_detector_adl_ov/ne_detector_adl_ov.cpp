@@ -57,7 +57,7 @@ namespace backends
 NeDetectorAdlOv::NeDetectorAdlOv()
 {
   std::string model_path_str =
-      NV_PARAM["auto_aim"]["detector"]["adl_ov"]["model_path"].as<std::string>(
+      NV_PARAM["auto_aim"]["detector"]["adl"]["model_path"].as<std::string>(
           "model/0526");
 
   std::string model_xml = model_path_str + ".xml";
@@ -77,8 +77,12 @@ bool NeDetectorAdlOv::Detect(const cv::Mat& img,
                              NeDetectorBackendRes_t& res)
 {
   res.armors.clear();
-  if (!infer_uptr_ || img.empty() || img.type() != CV_8UC3)
+  NV_ASSERT(!infer_uptr_ && "OpenVINO inference module is not initialized.");
+  if (img.empty() || img.type() != CV_8UC3)
+  {
+    NV_ERROR("Input image is empty or not of type CV_8UC3.");
     return false;
+  }
 
   // 当前模型将图像直接缩放到640x640，输出关键点需还原到原图坐标。
   constexpr double                        model_width = 640.0;

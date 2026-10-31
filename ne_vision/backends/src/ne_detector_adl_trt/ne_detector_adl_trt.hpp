@@ -30,31 +30,38 @@
 ///////////////////////////////////////////////////////////
 
 // Description:
-// 读取环境变量，构造路径
+// 全深度学习方案，四点模型，trt后端
+// BY: NJQ
 
 #pragma once
 
-#include <string>
+#include "ne_vision/backends/ne_detector_backend.hpp"
 
-#include "ne_vision/utils/ne_debug.hpp"
+#include <memory>
+
+#include "ne_cu_infer.h"
 
 namespace ne_vision
 {
-
-inline std::string GetInstallPath()
+namespace backend
 {
-  static std::string install_path_str = "";
-  if (install_path_str.empty())
-  {
-    const char* install_path_name = "NE_VISION_INSTALL_PATH";
-    const char* install_path = std::getenv(install_path_name);
-    NV_ASSERT(
-        install_path != nullptr &&
-        "You need to set the NE_VISION_INSTALL_PATH environment variable.");
-    install_path_str = std::string(install_path);
-  }
 
-  return install_path_str;
-}
+class NeDetectorAdlTrt final : public NeDetectorBackend
+{
+public:
+  NeDetectorAdlTrt();
+  ~NeDetectorAdlTrt() override = default;
 
+  bool Detect(const cv::Mat&          img,
+              char                    our_color,
+              NeDetectorBackendRes_t& res) override;
+
+  std::string GetName() const override { return "ADL TRT Detector"; }
+
+private:
+  std::unique_ptr<NeCudaInfer> infer_uptr_;
+  std::array<std::string, 9>   labels_to_str_;
+};
+
+} // namespace backend
 } // namespace ne_vision

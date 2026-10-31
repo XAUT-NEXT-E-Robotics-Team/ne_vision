@@ -41,6 +41,7 @@
 #include <string>
 #include <sstream>
 #include <memory>
+#include <iterator>
 
 #include "yaml-cpp/yaml.h"
 #include "ne_vision/utils/ne_log.hpp"
@@ -148,12 +149,41 @@ public:
     return NodeWrapper(lock, m_node[key]);
   }
 
-  bool LoadFromFile(const std::string& file_path)
+  // Expand config macros using the installed layout: <prefix>/bin/<exe>
+  // and <prefix>/share. Replacement paths have no trailing slash.
+  bool LoadFromFile(const std::string& file_path, bool ne_config_macro = true)
   {
     std::unique_lock<std::recursive_mutex> lock(m_mutex);
     try
     {
-      m_node = YAML::LoadFile(file_path);
+      if (!ne_config_macro)
+      {
+        m_node = YAML::LoadFile(file_path);
+        return true;
+      }
+
+      std::ifstream fin(file_path);
+      if (!fin.is_open())
+        throw YAML::BadFile(file_path);
+      fin.exceptions(std::ios::badbit);
+      std::string content((std::istreambuf_iterator<char>(fin)),
+                          std::istreambuf_iterator<char>());
+
+      const auto exe_dir = GetExecutablePath().parent_path();
+      const auto share_dir = exe_dir.parent_path() / "share";
+      const auto replace_all = [&content](const std::string& macro,
+                                          const std::string& value)
+      {
+        std::size_t pos = 0;
+        while ((pos = content.find(macro, pos)) != std::string::npos)
+        {
+          content.replace(pos, macro.size(), value);
+          pos += value.size();
+        }
+      };
+      replace_all("<EXE_DIR>", exe_dir.string());
+      replace_all("<SHARE_DIR>", share_dir.string());
+      m_node = YAML::Load(content);
       return true;
     }
     catch (const std::exception& e)
@@ -163,7 +193,10 @@ public:
     }
   }
 
-  bool Load(const std::string& file_path) { return LoadFromFile(file_path); }
+  bool Load(const std::string& file_path, bool ne_config_macro = true)
+  {
+    return LoadFromFile(file_path, ne_config_macro);
+  }
 
   bool Save(const std::string& file_path)
   {

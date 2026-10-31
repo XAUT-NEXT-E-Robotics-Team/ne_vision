@@ -54,6 +54,25 @@ option(DRIVER_ENABLE_NE_HIK_DRIVER "Enable Hikvision camera driver (requires MVS
 option(ADAPTER_ENABLE_NE_VISION_GD "Enable Godot Extension adapter" OFF)
 option(ADAPTER_ENABLE_NE_VISION_REALITY "Enable Reality hardware adapter" OFF)
 
+#####################################
+# Enable CUDA If it can be compiled #
+#####################################
+
+include(CheckLanguage)
+
+# 探测当前环境能否启用 CUDA。
+check_language(CUDA)
+
+if(CMAKE_CUDA_COMPILER)
+    enable_language(CUDA)
+    message(STATUS
+        "[ne_vision_builder] CUDA enabled: ${CMAKE_CUDA_COMPILER}"
+    )
+else()
+    message(STATUS
+        "[ne_vision_builder] CUDA compiler unavailable, skipping CUDA"
+    )
+endif()
 
 ##############################
 # Build ne_vision main model #

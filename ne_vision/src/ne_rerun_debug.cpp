@@ -317,8 +317,12 @@ void NeRerunDebug::DebugTask()
   //      比如你计算ns后的预期落点只能在ns后的照片中才能体现。
   //      如果我们能够捕获到ns后的实际落点和预期落点的差异，就可以针对性的调整延迟。
   interfaces::NeGimbalControlRef_t gimbal_control_ref;
-  if (NV_CHANNELS.gimbal_control_ref_sPtr()->Receive(gimbal_control_ref) &&
-      IsNewStamp(gimbal_control_ref.control_stamp, last_control_stamp_))
+  const bool has_control_ref =
+      NV_CHANNELS.gimbal_control_ref_sPtr()->Receive(gimbal_control_ref);
+  const bool control_ref_updated =
+      has_control_ref &&
+      IsNewStamp(gimbal_control_ref.control_stamp, last_control_stamp_);
+  if (control_ref_updated)
   {
     last_control_stamp_ = gimbal_control_ref.control_stamp;
     NV_RERUN_REC.LogF64(name_ + NVD_PLANNER_REF_YAW_P,
@@ -344,18 +348,19 @@ void NeRerunDebug::DebugTask()
 
   // 画时间信息，包括每次的运算时间和运算频率，以及云台等其他信息
   // GPT完成
-  interfaces::NeImuData_t    imu_data;
+  interfaces::NeImuData_t                     imu_data;
   NeChannelData_t<interfaces::NeRobotState_t> robot_state_raw;
-  bool                       is_received_ok = true;
+  bool                                        is_received_ok = true;
   is_received_ok &= NV_CHANNELS.imu_data_sPtr()->Receive(imu_data);
   is_received_ok &= NV_CHANNELS.robot_state_sPtr()->ReceiveRaw(robot_state_raw);
   if (is_received_ok &&
       (IsNewStamp(imu_data.receive_stamp, last_status_imu_stamp_) ||
-       IsNewStamp(robot_state_raw.header.stamp, last_status_robot_stamp_)))
+       IsNewStamp(robot_state_raw.header.stamp, last_status_robot_stamp_) ||
+       control_ref_updated))
   {
     last_status_imu_stamp_ = imu_data.receive_stamp;
     last_status_robot_stamp_ = robot_state_raw.header.stamp;
-    const auto& robot_state = robot_state_raw.data;
+    const auto&     robot_state = robot_state_raw.data;
     const char*     color = robot_state.our_color == 'R'   ? "Red"
                             : robot_state.our_color == 'B' ? "Blue"
                                                            : "Unknown";
@@ -387,10 +392,14 @@ void NeRerunDebug::DebugTask()
         });
 
     std::ostringstream markdown;
-    markdown << "### Robot State\n\n"
-             << "| Color | Bullet speed (m/s) |\n"
-             << "|:--|--:|\n"
-             << "| " << color << " | " << number(robot_state.bullet_speed, 1)
+    markdown << "### State\n\n"
+             << "| Name | Value |\n"
+             << "|:--|:--|\n"
+             << "| Color | " << color << " |\n"
+             << "| Bullet speed (m/s) | "
+             << number(robot_state.bullet_speed, 1) << " |\n"
+             << "| Target armor ID | "
+             << (has_control_ref ? gimbal_control_ref.armor_id : "NULL")
              << " |\n\n"
              << "### Gimbal\n\n"
              << "| Axis | Position (rad) | Velocity (rad/s) |\n"

@@ -12,34 +12,62 @@
 
 ### 预设
 
-项目使用 CMake Presets，两个主要预设：
+预设按“适配器_加速引擎”命名，每个预设都显式设置全部项目配置项，不使用继承。
 
 | 预设 | 用途 | 构建类型 |
 |------|------|----------|
-| `godot_sim` | Godot 仿真（开启 GD 适配器） | Debug |
-| `reality` | 真实硬件（开启串口 + 海康驱动 + Reality 适配器） | Release |
+| `godot_sim_trt` | Godot 仿真 + TensorRT（NVIDIA） | Release |
+| `godot_sim_ov` | Godot 仿真 + OpenVINO | Release |
+| `godot_sim_default` | Godot 仿真 + 空检测后端 | Release |
+| `reality_trt` | Reality 硬件 + TensorRT（NVIDIA） | Release |
+| `reality_ov` | Reality 硬件 + OpenVINO | Release |
+| `reality_default` | Reality 硬件 + 空检测后端 | Release |
+| `all_trt` | Godot 和 Reality + TensorRT（NVIDIA） | Release |
+| `all_ov` | Godot 和 Reality + OpenVINO | Release |
+| `all_default` | Godot 和 Reality + 空检测后端 | Release |
+
+所有预设共用项目下的 `build` 构建目录，安装目录统一为 `install`。
+编译数据库固定为 `build/compile_commands.json`，切换预设后需重新配置。
+所有预设均使用 Release、Clang（`clang` / `clang++`）和 Ninja，启用资源软链接安装；Reality 和 all 开启串口、
+海康相机驱动，并显式设置 `MVS_SDK_ROOT=/opt/MVS`。
+
+### 检测后端
+
+- `_trt`：选择 `ne_detector_adl_trt`，面向 NVIDIA 平台；目前仍为接口骨架，暂未配置 TensorRT/CUDA 依赖。
+- `_ov`：选择 `ne_detector_adl_ov`，需要 OpenVINO Runtime 和模型文件。
+- `_default`：选择 `ne_detector_default`，不执行检测，适用于不安装推理引擎时的临时编译。
+
+`default` 仍需要项目公共依赖；各适配器和驱动所需的依赖也需安装。
+详见 [后端说明](ne_vision/backends/READEME.md)。
 
 ### 仿真构建
 
+以空检测后端为例；需要 OpenVINO 时，将下面的 `godot_sim_default` 替换为 `godot_sim_ov`：
+
 ```bash
-cmake --preset godot_sim
-cmake --build --preset godot_sim
+cmake --preset godot_sim_default
+cmake --build --preset godot_sim_default
 cmake --install build
 ```
 
 ### 硬件构建（Reality）
 
+以空检测后端为例：
+
 ```bash
-cmake --preset reality
-cmake --build --preset reality
+cmake --preset reality_default
+cmake --build --preset reality_default
 cmake --install build
 ```
 
-等价于直接运行：
+也可运行脚本，省略参数时选择 `reality_default`：
 
 ```bash
 ./build_reality.sh
+./build_reality.sh reality_ov
 ```
+
+同时构建两个适配器时，选择对应的 `all_trt`、`all_ov` 或 `all_default`。
 
 ### 可选模块
 

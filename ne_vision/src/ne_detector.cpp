@@ -85,7 +85,9 @@ void NeDetector::Detect()
   cv::Mat                frame = frame_i_.frame;
   NeDetectorBackendRes_t res;
   if (!backend_uPtr_->Detect(frame, robot_state.our_color, res))
-    return;
+  {
+    NV_ERROR("Detection failed in backend");
+  }
 
   NeArmors2D_t armors_2d;
   armors_2d.cap_stamp = frame_i_.cap_stamp;

@@ -5,7 +5,7 @@ auto_aim:
 
   # 识别器
   detector:
-    adl_ov:
+    adl:
       model_path: "/Users/ziyu/codes/ne_vision/install/share/ne_vision/model/0526"
 
   # tracker 2d

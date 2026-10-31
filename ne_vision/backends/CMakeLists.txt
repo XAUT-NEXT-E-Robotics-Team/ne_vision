@@ -41,13 +41,15 @@ project(ne_vision_backends)
 
 # 后端完整名称与 READEME.md 中的目录保持一致，新增后端时在此注册。
 set(NE_VISION_DETECTOR_BACKENDS
+    ne_detector_default
     ne_detector_adl_ov
+    ne_detector_adl_trt
 )
 
-# 设置构建什么后端，默认使用 ne_detector_adl_ov。
+# 设置构建什么后端，默认使用不依赖推理框架的 ne_detector_default。
 # 建议在preset里设置，更加方便
 set(NE_VISION_DETECTOR_BACKEND
-    "ne_detector_adl_ov"
+    "ne_detector_default"
     CACHE STRING
     "Detector backend to build (see backends/READEME.md)")
 
