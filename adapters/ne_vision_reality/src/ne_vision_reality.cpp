@@ -218,7 +218,7 @@ int main()
       return;
 
     NV_PROFILE_BLOCK("Serial TX");
-    GimbalControlProtocol_t output_msg;
+    GimbalControlProtocol_t output_msg{};
 
     if (ref.state == NeAutoAimState_e::AIMING)
       output_msg.state = 0b00000011; // 自瞄状态工作正常，轨迹有效
@@ -229,8 +229,11 @@ int main()
     output_msg.pitch = ref.control_ref.pitch;
     output_msg.yaw_v = ref.control_ref.yaw_v;
     output_msg.pitch_v = ref.control_ref.pitch_v;
-    // hit_probability未实装，暂置0
-    output_msg.hit_probability = 0;
+    // 协议中上下字段的排列与结果结构不同，按名称赋值，保留负偏移。
+    output_msg.yaw_left_offset = ref.reachable_range.yaw_left_offset;
+    output_msg.yaw_right_offset = ref.reachable_range.yaw_right_offset;
+    output_msg.pitch_down_offset = ref.reachable_range.pitch_down_offset;
+    output_msg.pitch_up_offset = ref.reachable_range.pitch_up_offset;
 
     // 发送失败的具体原因由串口驱动记录。
     serial_driver.TransmitProtocol(0x02, output_msg);

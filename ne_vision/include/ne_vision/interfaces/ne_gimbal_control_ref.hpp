@@ -35,7 +35,6 @@
 
 #pragma once
 
-#include "ne_vision/interfaces/ne_imu_data.hpp"
 #include <string>
 #include <chrono>
 
@@ -64,6 +63,21 @@ struct NeGimbalControlRef_t
   double pitch_ref = 0.0;
   double yaw_v_ref = 0.0;
   double pitch_v_ref = 0.0;
+
+  struct
+  {
+    // 命中范围
+    // 假设上述期望位置为原点
+    // 角度为 -yaw_right_offset  ~ yaw_left_offset
+    //       -pitch_down_offset ~ pitch_up_offset
+    // 控制端跟踪误差以原点为中心，在上述矩形区域内理论可以打中
+    // 否则就理论打不中
+    // 恒正
+    double yaw_left_offset;
+    double yaw_right_offset;
+    double pitch_up_offset;
+    double pitch_down_offset;
+  } reachable_range; // 可达范围，单位：弧度
 
   // 调试信息
   struct DebugInfo_t

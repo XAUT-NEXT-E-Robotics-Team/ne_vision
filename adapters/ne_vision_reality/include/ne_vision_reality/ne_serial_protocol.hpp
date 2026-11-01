@@ -50,9 +50,6 @@ struct GimbalInputProtocol_t
   // 我们的颜色和弹速
   char  out_color = 'R';
   float bullet_speed = 20;
-
-  // tmp
-  uint32_t count = 0;
 };
 struct GimbalControlProtocol_t
 {
@@ -68,11 +65,16 @@ struct GimbalControlProtocol_t
   float yaw_v;
   float pitch_v;
 
-  // 命中概率，用户火控
-  // 沿当前轨迹运动时子弹命中的概率
-  // 0 表示没目标
-  // 未实装
-  uint8_t hit_probability;
+  // 命中范围
+  // 假设上述期望位置为原点
+  // 角度为 -yaw_right_offset  ~ yaw_left_offset
+  //       -pitch_down_offset ~ pitch_up_offset
+  // 控制端跟踪误差以原点为中心，在上述矩形区域内理论可以打中
+  // 否则就理论打不中
+  float yaw_left_offset;
+  float yaw_right_offset;
+  float pitch_up_offset;
+  float pitch_down_offset;
 };
 #pragma pack(pop)
 

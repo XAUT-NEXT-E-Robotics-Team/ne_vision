@@ -85,6 +85,14 @@ struct NeAutoAimResult_t
 
   struct
   {
+    double yaw_left_offset = 0;
+    double yaw_right_offset = 0;
+    double pitch_down_offset = 0;
+    double pitch_up_offset = 0;
+  } reachable_range;
+
+  struct
+  {
     // TODO: 目标信息
   } target_info;
 };

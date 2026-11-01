@@ -243,6 +243,16 @@ void NeAutoAim::updateResult()
     new_result->control_ref.pitch = msg.pitch_ref;
     new_result->control_ref.yaw_v = msg.yaw_v_ref;
     new_result->control_ref.pitch_v = msg.pitch_v_ref;
+
+    // 按字段传递可达范围，保留表示参考方向已越界的负偏移。
+    new_result->reachable_range.yaw_left_offset =
+        msg.reachable_range.yaw_left_offset;
+    new_result->reachable_range.yaw_right_offset =
+        msg.reachable_range.yaw_right_offset;
+    new_result->reachable_range.pitch_down_offset =
+        msg.reachable_range.pitch_down_offset;
+    new_result->reachable_range.pitch_up_offset =
+        msg.reachable_range.pitch_up_offset;
   }
 
   std::lock_guard lock(result_mtx_);

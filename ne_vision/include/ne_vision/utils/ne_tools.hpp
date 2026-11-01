@@ -35,6 +35,7 @@
 
 #pragma once
 
+#include <cmath>
 #include <tuple>
 #include <utility>
 #include <filesystem>
@@ -114,11 +115,11 @@ inline std::string GetArmorTypeFromId(std::string robot_id)
 inline double GetPitchFromId(std::string robot_id)
 {
   if (robot_id == "outpost")
-    return 0.0;
+    return -15 * M_PI / 180.0;
   else if (robot_id == "base" || robot_id == "1")
-    return 0.0;
+    return 15 * M_PI / 180.0;
   else
-    return 0.0;
+    return 15 * M_PI / 180.0; // 默认小装甲板也是15度
 }
 
 } // namespace ne_vision

@@ -35,22 +35,22 @@
 
 #include <chrono>
 #include <cmath>
-#include <stdexcept>
+#include <limits>
 #include <utility>
 
 #include "ne_vision/ballistic_compensation/model_param.hpp"
-#include "ne_vision/interfaces/ne_imu_data.hpp"
+#include "ne_vision/ballistic_compensation/ballistic_slove.hpp"
 
 #include "ne_vision/utils/ne_debug.hpp"
 #include "ne_vision/utils/ne_math.hpp"
 #include "ne_vision/utils/ne_log.hpp"
 #include "ne_vision/utils/ne_param.hpp"
 
+#include "ne_vision/interfaces/ne_imu_data.hpp"
 #include "ne_vision/interfaces/ne_gimbal_control_ref.hpp"
 #include "ne_vision/interfaces/ne_aim_state.hpp"
 
 #include "ne_vision/ne_channals.hpp"
-#include "ne_vision/ballistic_compensation/ballistic_slove.hpp"
 
 namespace ne_vision
 {
@@ -107,6 +107,47 @@ NePlanner::NePlanner(std::string name) : name_(std::move(name))
 
   // 初始化时间戳
   last_operation_stamp_ = std::chrono::steady_clock::now();
+
+  // 获取装甲板尺寸参数。
+  auto armor_node = NV_PARAM["rm"]["armor"];
+  params_.armor_large_width =
+      armor_node["large"]["width"].as<double>(params_.armor_large_width);
+  params_.armor_large_height =
+      armor_node["large"]["height"].as<double>(params_.armor_large_height);
+  params_.armor_small_width =
+      armor_node["small"]["width"].as<double>(params_.armor_small_width);
+  params_.armor_small_height =
+      armor_node["small"]["height"].as<double>(params_.armor_small_height);
+  params_.armor_outpost_width =
+      armor_node["outpost"]["width"].as<double>(params_.armor_outpost_width);
+  params_.armor_outpost_height =
+      armor_node["outpost"]["height"].as<double>(params_.armor_outpost_height);
+
+  // 火控缩放倍率：yaw 对应宽度，pitch 对应高度。
+  params_.fire_control_scale_pitch =
+      param_node["fire_control_scale_pitch"].as<double>(
+          params_.fire_control_scale_pitch);
+  params_.fire_control_scale_yaw =
+      param_node["fire_control_scale_yaw"].as<double>(
+          params_.fire_control_scale_yaw);
+
+  // 配置参数在初始化时统一检查，不在每次计算可达范围时重复检查。
+  for (double scale :
+       {params_.fire_control_scale_yaw, params_.fire_control_scale_pitch})
+    NV_ASSERT(std::isfinite(scale) && scale >= 0.0 &&
+              "Invalid fire control scale");
+  for (double width : {params_.armor_large_width,
+                       params_.armor_small_width,
+                       params_.armor_outpost_width})
+    NV_ASSERT(std::isfinite(width) && width > 0.0 &&
+              std::isfinite(width * params_.fire_control_scale_yaw * 0.5) &&
+              "Invalid armor width or scaled width");
+  for (double height : {params_.armor_large_height,
+                        params_.armor_small_height,
+                        params_.armor_outpost_height})
+    NV_ASSERT(std::isfinite(height) && height > 0.0 &&
+              std::isfinite(height * params_.fire_control_scale_pitch * 0.5) &&
+              "Invalid armor height or scaled height");
 }
 
 void NePlanner::Plan()
@@ -182,8 +223,11 @@ void NePlanner::Plan()
 
   // 2. 初始化期望轨迹函数
   // 已经不需要使用角速度了，这里没有删掉
-  auto imu_data = aim_state_i.aim_predictor->GetNewestImuData();
-  auto ref_traj_func = [&](double t) -> Eigen::Vector2d {
+  auto            imu_data = aim_state_i.aim_predictor->GetNewestImuData();
+  Eigen::Vector4d predicted_target_pos_xyzyaw = Eigen::Vector4d::Zero();
+  Eigen::Vector2d predicted_target_angle_yp = Eigen::Vector2d::Zero();
+  bool            predicted_target_valid = false;
+  auto            ref_traj_func = [&](double t) -> Eigen::Vector2d {
     Eigen::Array4d target_xyzyaw;
     Eigen::Array4d target_angle_and_angular_v;
     if (!predictTargetPose(aim_state_i.aim_predictor,
@@ -193,6 +237,14 @@ void NePlanner::Plan()
                            target_angle_and_angular_v))
     {
       return Eigen::Vector2d(0.0, 0.0);
+    }
+    // 缓存本次发射对应的预测目标位置与角度。
+    if (t == 0.0 && !predicted_target_valid &&
+        target_xyzyaw.head<3>().isFinite().all())
+    {
+      predicted_target_pos_xyzyaw = target_xyzyaw;
+      predicted_target_angle_yp = target_angle_and_angular_v.head<2>();
+      predicted_target_valid = true;
     }
     return target_angle_and_angular_v.head<2>();
   };
@@ -237,12 +289,43 @@ void NePlanner::Plan()
     gimbal_control_ref_o.pitch_v_ref = state.v_pitch;
 
     gimbal_control_ref_o.armor_id = aim_state_i.armor_id;
+
+    // 计算可达范围
+    Eigen::Vector4d reachable_range_ylyrpdpt;
+    if (!computeReachableRange(aim_state_i.armor_id,
+                               predicted_target_pos_xyzyaw,
+                               reachable_range_ylyrpdpt))
+    {
+      NV_WARN("Failed to compute reachable range");
+      gimbal_control_ref_o.valid = false;
+    }
+    else
+    {
+      // 根据当前参考，得到真正的可达范围
+      // 注意reachable_range_ylyrpdpt是相对于理想轨迹desire的
+      // 但是实际参考值是规划结果，因此有区别，需要做一次平移
+
+      const double yaw_ref_desire_offset = math::WrapToPi(
+          gimbal_control_ref_o.yaw_ref - predicted_target_angle_yp[0]);
+      const double pitch_ref_desire_offset =
+          gimbal_control_ref_o.pitch_ref - predicted_target_angle_yp[1];
+
+      gimbal_control_ref_o.reachable_range.yaw_left_offset =
+          reachable_range_ylyrpdpt[0] - yaw_ref_desire_offset;
+      gimbal_control_ref_o.reachable_range.yaw_right_offset =
+          reachable_range_ylyrpdpt[1] + yaw_ref_desire_offset;
+      gimbal_control_ref_o.reachable_range.pitch_down_offset =
+          reachable_range_ylyrpdpt[2] - pitch_ref_desire_offset;
+      gimbal_control_ref_o.reachable_range.pitch_up_offset =
+          reachable_range_ylyrpdpt[3] + pitch_ref_desire_offset;
+    }
   }
   else
   {
     gimbal_control_ref_o.valid = false;
     NV_WARN("Isla planner failed");
   }
+
   // 填时间
   gimbal_control_ref_o.control_stamp = this_op_stamp;
 
@@ -266,7 +349,8 @@ bool NePlanner::predictTargetPose(
   if (!predictor)
   {
     NV_ERROR("Failed to predict target pose: stage=null_predictor, "
-             "extra_dt={:.6f}s", extra_dt);
+             "extra_dt={:.6f}s",
+             extra_dt);
     return false;
   }
 
@@ -293,14 +377,23 @@ bool NePlanner::predictTargetPose(
       double cur_pitch = 0.0;
       // 输出失败阶段及定位弹道异常所需的输入。
       const auto logFailure = [&](const char* stage) {
-        NV_ERROR("Failed to predict target pose: stage={}, extra_dt={:.6f}s, "
-                 "iteration={}, fly_time={:.6f}s, target=({:.6g}, {:.6g}, {:.6g})m, "
-                 "distance={:.6g}m, pitch={:.6g}rad, bullet_speed={:.6g}m/s, "
-                 "K1={:.6g}, muzzle_x_offset={:.6g}m",
-                 stage, extra_dt, i, fly_time,
-                 target_pos.x(), target_pos.y(), target_pos.z(),
-                 distance, cur_pitch, Com_ptr_->muzzle_v, Com_ptr_->K1,
-                 params_.muzzle_x_offset);
+        NV_ERROR(
+            "Failed to predict target pose: stage={}, extra_dt={:.6f}s, "
+            "iteration={}, fly_time={:.6f}s, target=({:.6g}, {:.6g}, {:.6g})m, "
+            "distance={:.6g}m, pitch={:.6g}rad, bullet_speed={:.6g}m/s, "
+            "K1={:.6g}, muzzle_x_offset={:.6g}m",
+            stage,
+            extra_dt,
+            i,
+            fly_time,
+            target_pos.x(),
+            target_pos.y(),
+            target_pos.z(),
+            distance,
+            cur_pitch,
+            Com_ptr_->muzzle_v,
+            Com_ptr_->K1,
+            params_.muzzle_x_offset);
       };
       if (!bm_.Cal_TargetposPitch(
               distance, height, params_.muzzle_x_offset, 0.0, cur_pitch))
@@ -357,6 +450,115 @@ bool NePlanner::predictTargetPose(
 
   // 输出顺序: [yaw, pitch, yaw_v, pitch_v]
   target_angle_and_angular_v_out << yaw, pitch, yaw_v, pitch_v;
+  return true;
+}
+
+bool NePlanner::computeReachableRange(
+    const std::string&     aim_armor_id,
+    const Eigen::Vector4d& predicted_target_pose_xyzyaw,
+    Eigen::Vector4d&       reachable_range_ylyrpdpt)
+{
+  // 输出为左、右、下、上四个方向的非负偏移幅度，单位 rad。
+  // 无效输入保留零范围，避免产生 NaN 或扩大击打区域。
+  reachable_range_ylyrpdpt.setZero();
+  if (!predicted_target_pose_xyzyaw.allFinite())
+  {
+    NV_ERROR("Invalid predicted target pose: ({}, {}, {}, {})",
+             predicted_target_pose_xyzyaw.x(),
+             predicted_target_pose_xyzyaw.y(),
+             predicted_target_pose_xyzyaw.z(),
+             predicted_target_pose_xyzyaw.w());
+    return false;
+  }
+
+  // 1. 根据装甲板 ID 获取大、小或前哨站装甲板的尺寸。
+  double     width = params_.armor_small_width;
+  double     height = params_.armor_small_height;
+  const auto armor_type = GetArmorTypeFromId(aim_armor_id);
+  if (armor_type == "large")
+  {
+    width = params_.armor_large_width;
+    height = params_.armor_large_height;
+  }
+  else if (armor_type == "outpost")
+  {
+    width = params_.armor_outpost_width;
+    height = params_.armor_outpost_height;
+  }
+  else
+  {
+    double width = params_.armor_small_width;
+    double height = params_.armor_small_height;
+  }
+
+  // 2. 根据火控缩放倍率调整尺寸：yaw 缩放宽度，pitch 缩放高度。
+  const double half_width = width * params_.fire_control_scale_yaw * 0.5;
+  const double half_height = height * params_.fire_control_scale_pitch * 0.5;
+
+  // 3. 根据预测中心、装甲板 yaw 和固定安装 pitch，计算四个角点的坐标。
+  // 同时计算中心的几何视线角，作为后续角度偏差的零点。
+  const Eigen::Vector3d center = predicted_target_pose_xyzyaw.head<3>();
+  const double          center_distance = std::hypot(center.x(), center.y());
+  if (center_distance < 1e-9)
+  {
+
+    NV_ERROR("Predicted target position is too close to origin: ({:.6g}, "
+             "{:.6g}, {:.6g})",
+             center.x(),
+             center.y(),
+             center.z());
+
+    return false; // 距离过近，无法计算可达范围
+  }
+  // 这个不是弹道补偿后的角度，而是几何角度，用于计算角点偏差。
+  const double center_yaw = std::atan2(center.y(), center.x());
+  const double center_pitch = std::atan2(center.z(), center_distance);
+
+  // 定义ARMOR系： X 为法向，Y 为宽度，Z 为高度；
+  // 创建ARMOR系到IMU系的变换：顺序RPY，这里先构建旋转，后续变换时直接 + 中心
+  const Eigen::Quaterniond rotation = math::EulerToQuaternion(
+      0.0, GetPitchFromId(aim_armor_id), predicted_target_pose_xyzyaw[3]);
+  Eigen::Vector4d range = Eigen::Vector4d::Zero();
+  for (double width_sign : {-1.0, 1.0})
+  {
+    for (double height_sign : {-1.0, 1.0})
+    {
+      // 变换得到角点和其距离
+      const Eigen::Vector3d corner =
+          center + rotation * Eigen::Vector3d(0.0,
+                                              width_sign * half_width,
+                                              height_sign * half_height);
+      const double corner_distance = std::hypot(corner.x(), corner.y());
+      if (!corner.allFinite() || corner_distance < 1e-9)
+      {
+        NV_ERROR("Invalid corner position: ({:.6g}, {:.6g}, {:.6g})",
+                 corner.x(),
+                 corner.y(),
+                 corner.z());
+        return false;
+      }
+
+      // 4. 用极坐标计算角点相对中心的角度偏差，并取各方向的最大范围（求并）。
+      // 中心已做弹道补偿；角点共用中心补偿量，这里只计算几何角度差。
+      // 几何 yaw 向左为正、仰角向上为正；yaw 差归一化以处理跨越 ±pi。
+      const double yaw_offset =
+          math::WrapToPi(std::atan2(corner.y(), corner.x()) - center_yaw);
+      const double pitch_offset =
+          std::atan2(corner.z(), corner_distance) - center_pitch;
+
+      // 各方向独立取最大偏差，形成四角投影的外包矩形，不对角点再做弹道补偿。
+      if (yaw_offset > range[0])
+        range[0] = yaw_offset;
+      if (-yaw_offset > range[1])
+        range[1] = -yaw_offset;
+      if (-pitch_offset > range[2])
+        range[2] = -pitch_offset;
+      if (pitch_offset > range[3])
+        range[3] = pitch_offset;
+    }
+  }
+  reachable_range_ylyrpdpt = range;
+
   return true;
 }
 

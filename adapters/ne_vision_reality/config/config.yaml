@@ -40,6 +40,10 @@ auto_aim:
 
   # 规划器
   ne_planner:
+    # 火控尺寸缩放倍率：1.0 不缩放，>1.0 放大，<1.0 缩小
+    # 注意：装甲板高是按照灯条高定义的，因此你需要进行高放大
+    fire_control_scale_pitch: 1.5 # 装甲板高度倍率
+    fire_control_scale_yaw: 1.0 # 装甲板宽度倍率
     isla:
       waypoint_num: 20 # 路点数，必须大于等于 2
       waypoint_T: 0.01 # 路点间隔，单位秒，必须大于 0
