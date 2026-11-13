@@ -37,8 +37,6 @@
 
 #include <memory>
 
-#include "opencv2/opencv.hpp"
-
 #include "ne_vision/utils/ne_log.hpp"
 #include "ne_vision/utils/ne_param.hpp"
 #include "ne_vision/utils/ne_debug.hpp"

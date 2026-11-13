@@ -1,7 +1,7 @@
 # 自瞄核心算法相关
 auto_aim:
   main:
-    imu_later_time: 0.005 # IMU比相机晚多少，单位秒，允许为负数
+    imu_later_time: 0.01 # IMU比相机晚多少，单位秒，允许为负数
 
   # 识别器
   detector:
@@ -68,17 +68,19 @@ rerun_debug:
 hardware:
   camera:
     camera_matrix:
-      # 相机内参
+      # 相机内参：对应 1440x1080 图像旋转 180°（hardware.yaml: ROTATE_180）
+      # cx = 1440 - 1 - 715.9494，cy = 1080 - 1 - 549.0469；焦距不变
       fx: 1793.1
       fy: 1790.4
-      cx: 715.9494
-      cy: 549.0469
+      cx: 723.0506
+      cy: 529.9531
     dist_coeffs:
-      # 畸变参数
+      # 对应图像旋转 180°：切向畸变 p1、p2 均取反，径向畸变 k1、k2、k3 不变
+      # 原始 p1、p2 均为 0.0，取反后写为 -0.0，数值仍为零
       k1: -0.08410
       k2: 0.19610
-      p1: 0.0
-      p2: 0.0
+      p1: -0.0
+      p2: -0.0
       k3: 0.0
     gimbal_to_camera:
       # 云台到相机的变换
@@ -89,7 +91,7 @@ hardware:
       t: # 平移向量（米）
         x: 0.14
         y: 0.05
-        z: 0.05
+        z: 0.00
   muzzle:
     gimbal_to_muzzle:
       # 云台到枪口的变换

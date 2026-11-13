@@ -247,7 +247,7 @@ void NeRerunDebug::DebugTask()
         box.rotation = Eigen::AngleAxisd(armor[3], Eigen::Vector3d::UnitZ());
 
         box.rotation =
-            Eigen::AngleAxisd(pitch, Eigen::Vector3d::UnitY()) * box.rotation;
+            box.rotation * Eigen::AngleAxisd(-pitch, Eigen::Vector3d::UnitY());
 
         box.length = armor_info_.thickness * 2;
         box.width = w;

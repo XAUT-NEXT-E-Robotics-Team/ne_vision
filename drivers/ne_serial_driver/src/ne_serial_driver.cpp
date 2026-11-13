@@ -292,6 +292,11 @@ void NeSerialDriver::Open(int interval_ms, int timeout_ms)
               }
             }
           }
+          else
+          {
+
+            NV_DEBUG("CRC FAILD");
+          }
           // 重新开始
           state = State_e::WAIT_H1;
         }
@@ -317,18 +322,23 @@ bool NeSerialDriver::Transmit(uint8_t* buffer, int write_size)
     NV_WARN("Serial TX on {} failed: port is not open", port_);
     return false;
   }
-  int     fd  = fd_.load(std::memory_order_acquire);
+  int     fd = fd_.load(std::memory_order_acquire);
   ssize_t ret = ::write(fd, buffer, write_size);
   if (ret < 0)
   {
     const int error = errno;
     NV_WARN("Serial TX on {} failed: fd={}, errno={} ({})",
-            port_, fd, error, std::strerror(error));
+            port_,
+            fd,
+            error,
+            std::strerror(error));
   }
   else if (ret != write_size)
   {
     NV_WARN("Serial TX on {} incomplete: wrote {} of {} bytes",
-            port_, ret, write_size);
+            port_,
+            ret,
+            write_size);
   }
   return ret == write_size;
 }
@@ -341,7 +351,9 @@ static int openPort(const std::string& port, BaudRate_e baud_rate)
   {
     const int error = errno;
     NV_WARN("Serial open {} failed: errno={} ({})",
-            port, error, std::strerror(error));
+            port,
+            error,
+            std::strerror(error));
     return -1;
   }
 
@@ -350,7 +362,9 @@ static int openPort(const std::string& port, BaudRate_e baud_rate)
   {
     const int error = errno;
     NV_WARN("Serial tcgetattr on {} failed: errno={} ({})",
-            port, error, std::strerror(error));
+            port,
+            error,
+            std::strerror(error));
     ::close(fd);
     return -1;
   }
@@ -381,7 +395,9 @@ static int openPort(const std::string& port, BaudRate_e baud_rate)
   {
     const int error = errno;
     NV_WARN("Serial tcsetattr on {} failed: errno={} ({})",
-            port, error, std::strerror(error));
+            port,
+            error,
+            std::strerror(error));
     ::close(fd);
     return -1;
   }
@@ -394,7 +410,9 @@ static int openPort(const std::string& port, BaudRate_e baud_rate)
     {
       const int error = errno;
       NV_WARN("Serial IOSSIOSPEED on {} failed: errno={} ({})",
-              port, error, std::strerror(error));
+              port,
+              error,
+              std::strerror(error));
       ::close(fd);
       return -1;
     }

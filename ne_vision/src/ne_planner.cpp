@@ -35,7 +35,6 @@
 
 #include <chrono>
 #include <cmath>
-#include <limits>
 #include <utility>
 
 #include "ne_vision/ballistic_compensation/model_param.hpp"

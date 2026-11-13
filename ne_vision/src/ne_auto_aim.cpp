@@ -32,6 +32,7 @@
 // Description:
 // Auto-aiming module 实现
 
+#include <Eigen/src/Core/Matrix.h>
 #include <memory>
 #include <cmath>
 #include <mutex>
@@ -43,7 +44,6 @@
 #include "ne_vision/ne_channals.hpp"
 #include "ne_vision/utils/ne_log.hpp"
 #include "ne_vision/utils/ne_param.hpp"
-#include "rerun/rerun_sdk_export.hpp"
 
 namespace ne_vision
 {
@@ -83,7 +83,10 @@ void NeAutoAim::UpdateImu(const Eigen::Vector3d&    acc,
   msg.receive_stamp +=
       std::chrono::duration_cast<std::chrono::steady_clock::duration>(
           std::chrono::duration<double>(imu_later_time_));
-  msg.acc = acc;
+  // msg.acc = acc;
+  // TODO: 目前先屏蔽加速度
+  msg.acc = Eigen::Vector3d(0, 0, 0);
+  // msg.acc = acc;
   msg.gyro = gyro;
   msg.quat = quat;
   NV_CHANNELS.imu_data_sPtr()->Transmit(msg, msg.receive_stamp);

@@ -67,8 +67,23 @@ bool NeSionAimPredictor::Init()
 
   if (imu_history.empty())
   {
-    NV_WARN("Aim predictor initialized with no IMU frames since cap_stamp!");
-    return false;
+    // 没有更新的 IMU 时保留拍摄时刻的状态，不进行历史积分。
+    // 后续规划仍需要姿态和角速度，优先沿用通道内最新的 IMU。
+    interfaces::NeImuData_t imu_data;
+    if (!NV_CHANNELS.imu_data_sPtr()->Receive(imu_data))
+    {
+      NV_WARN("Aim predictor has no IMU data; initialization failed");
+      return false;
+    }
+    else
+    {
+      NV_WARN("Aim predictor has no IMU frames since cap_stamp; using current state and latest available IMU");
+    }
+    // 状态仍位于 cap_stamp，避免后续重复预测旧 IMU 到拍摄时刻的时间。
+    imu_data.receive_stamp = cap_stamp;
+    UpdateNewestImuData(imu_data);
+    is_init_predicted_ = true;
+    return true;
   }
 
   auto current_stamp = cap_stamp;
