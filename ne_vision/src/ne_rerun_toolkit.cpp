@@ -35,8 +35,11 @@
 #include <cmath>
 #include <algorithm>
 #include <opencv2/calib3d.hpp>
+#include <opencv2/imgcodecs.hpp>
+#include <opencv2/imgproc.hpp>
 
 #include "ne_vision/debug/ne_rerun_toolkit.hpp"
+#include "ne_vision/utils/ne_log.hpp"
 #include "rerun/recording_stream.hpp"
 
 namespace ne_vision
@@ -153,18 +156,17 @@ bool NeRerunToolkit::Enable(const RecType_e&   rec_type,
   }
 }
 
-void NeRerunToolkit::LogMarkdown(
-    const std::string&                    path,
-    const std::string&                    text,
-    std::chrono::steady_clock::time_point stamp)
+void NeRerunToolkit::LogMarkdown(const std::string&                    path,
+                                 const std::string&                    text,
+                                 std::chrono::steady_clock::time_point stamp)
 {
   if (!IsEnabled())
     return;
 
   rec_uptr_->set_time_duration(timeline_name_, stamp.time_since_epoch());
-  rec_uptr_->log(path,
-                 rerun::TextDocument(text)
-                     .with_media_type(rerun::MediaType::markdown()));
+  rec_uptr_->log(
+      path,
+      rerun::TextDocument(text).with_media_type(rerun::MediaType::markdown()));
 }
 
 void NeRerunToolkit::LogCvMat(const std::string&                    path,
@@ -180,27 +182,38 @@ void NeRerunToolkit::LogCvMat(const std::string&                    path,
     return;
   }
 
-  rerun::ColorModel color_model;
-  switch (mat.type())
+  if (mat.type() != CV_8UC1 && mat.type() != CV_8UC3 && mat.type() != CV_8UC4)
   {
-  case CV_8UC1: color_model = rerun::ColorModel::L; break;
-  case CV_8UC3: color_model = rerun::ColorModel::BGR; break;
-  case CV_8UC4: color_model = rerun::ColorModel::BGRA; break;
-  default:
     NV_WARN("Unsupported image type {} at {}; expected CV_8UC1/3/4!",
             mat.type(),
             path);
     return;
   }
 
-  // Rerun 接收紧密排列的像素；ROI 可能带有额外行步长。
-  const cv::Mat image = mat.isContinuous() ? mat : mat.clone();
-  rec_uptr_->set_time_duration(timeline_name_, stamp.time_since_epoch());
-  rec_uptr_->log(path,
-                 rerun::Image(image.ptr<unsigned char>(),
-                              {static_cast<uint32_t>(image.cols),
-                               static_cast<uint32_t>(image.rows)},
-                              color_model));
+  try
+  {
+    // 极限压缩
+    cv::Mat image = mat;
+    if (image.channels() == 4)
+      cv::cvtColor(image, image, cv::COLOR_BGRA2BGR);
+
+    std::vector<unsigned char> encoded;
+    if (!cv::imencode(
+            ".jpg",
+            image,
+            encoded,
+            {cv::IMWRITE_JPEG_QUALITY, 0, cv::IMWRITE_JPEG_OPTIMIZE, 1}))
+    {
+      NV_WARN("Failed to JPEG-encode image at {}!", path);
+      return;
+    }
+    rec_uptr_->set_time_duration(timeline_name_, stamp.time_since_epoch());
+    rec_uptr_->log(path, rerun::EncodedImage::from_bytes(std::move(encoded)));
+  }
+  catch (const cv::Exception& error)
+  {
+    NV_WARN("Failed to compress image at {}: {}", path, error.what());
+  }
 }
 
 void NeRerunToolkit::LogLines2D(

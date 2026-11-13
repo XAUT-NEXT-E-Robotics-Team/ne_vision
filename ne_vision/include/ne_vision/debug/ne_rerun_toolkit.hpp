@@ -35,6 +35,7 @@
 #pragma once
 
 #include <chrono>
+#include <memory>
 #include <string>
 #include <vector>
 #include <Eigen/Geometry>
@@ -120,7 +121,7 @@ public:
                    std::chrono::steady_clock::time_point stamp =
                        std::chrono::steady_clock::now());
 
-  // 支持 CV_8UC1（灰度）、CV_8UC3（BGR）、CV_8UC4（BGRA），含非连续 ROI。
+  // 支持 CV_8UC1/3/4 和非连续 ROI；保持原始宽高，JPEG 质量 0，丢弃透明度。
   void LogCvMat(const std::string&                    path,
                 const cv::Mat&                        mat,
                 std::chrono::steady_clock::time_point stamp =

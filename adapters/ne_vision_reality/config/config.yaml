@@ -45,8 +45,8 @@ auto_aim:
     fire_control_scale_pitch: 1.5 # 装甲板高度倍率
     fire_control_scale_yaw: 1.0 # 装甲板宽度倍率
     isla:
-      waypoint_num: 20 # 路点数，必须大于等于 2
-      waypoint_T: 0.01 # 路点间隔，单位秒，必须大于 0
+      waypoint_num: 10 # 路点数，必须大于等于 2
+      waypoint_T: 0.02 # 路点间隔，单位秒，必须大于 0
       sample_num: 20 # 每段内部采样数（不含路点），允许为 0
       w_p_yaw: 1.0 # yaw 位置代价权重，必须大于 0
       w_p_pitch: 1.0 # pitch 位置代价权重，必须大于 0
