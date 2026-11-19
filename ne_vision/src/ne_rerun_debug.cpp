@@ -32,6 +32,7 @@
 // Description:
 //
 
+#include <algorithm>
 #include <vector>
 #include <iomanip>
 #include <locale>
@@ -56,7 +57,8 @@
 namespace ne_vision
 {
 
-NeRerunDebug::NeRerunDebug(const std::string& name) : name_(name)
+NeRerunDebug::NeRerunDebug(const std::string& name) : name_(name),
+    jpeg_quality_(std::clamp(NV_PARAM["rerun_debug"]["jpeg_quality"].as<int>(95), 0, 100))
 {
   // 获取装甲板的尺寸信息
   auto armor = NV_PARAM["rm"]["armor"];
@@ -114,7 +116,7 @@ void NeRerunDebug::DebugTask()
       }
     }
 
-    NV_RERUN_REC.LogCvMat(name_ + NVD_CAMERA_FRAME_P, msg.frame, msg.cap_stamp);
+    NV_RERUN_REC.LogCvMat(name_ + NVD_CAMERA_FRAME_P, msg.frame, jpeg_quality_, msg.cap_stamp);
     last_frame_stamp_ = msg.cap_stamp;
   }
 

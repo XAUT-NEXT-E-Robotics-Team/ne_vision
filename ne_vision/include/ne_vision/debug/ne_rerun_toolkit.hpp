@@ -114,16 +114,19 @@ public:
   }
 
   // 发送 Markdown 文本（支持表格），在 Rerun 的 Text Document 视图中显示。
-  // 同一 path 每次发送完整状态；视图显示所选时刻的最新值，拖动时间线可回看历史。
-  // stamp 默认使用当前时间，也可与图像、标量共用采集时间；未启用时不发送。
+  // 同一 path
+  // 每次发送完整状态；视图显示所选时刻的最新值，拖动时间线可回看历史。 stamp
+  // 默认使用当前时间，也可与图像、标量共用采集时间；未启用时不发送。
   void LogMarkdown(const std::string&                    path,
                    const std::string&                    text,
                    std::chrono::steady_clock::time_point stamp =
                        std::chrono::steady_clock::now());
 
-  // 支持 CV_8UC1/3/4 和非连续 ROI；保持原始宽高，JPEG 质量 0，丢弃透明度。
+  // 支持 CV_8UC1/3/4 和非连续 ROI；保持原始宽高，
+  // JPEG 质量 = quality，丢弃透明度。
   void LogCvMat(const std::string&                    path,
                 const cv::Mat&                        mat,
+                const int                             quality = 95,
                 std::chrono::steady_clock::time_point stamp =
                     std::chrono::steady_clock::now());
 
@@ -148,14 +151,14 @@ public:
                   std::chrono::steady_clock::time_point stamp =
                       std::chrono::steady_clock::now());
 
-  // 图像去畸变发送
-  // RERUN的view不支持畸变参数，所以需要在发送前去畸变
-  void LogCvMatUndistorted(const std::string&                    path,
-                           const cv::Mat&                        mat,
-                           const Eigen::Matrix3d&                K,
-                           const std::vector<double>&            distortion,
-                           std::chrono::steady_clock::time_point stamp =
-                               std::chrono::steady_clock::now());
+  // // 图像去畸变发送
+  // // RERUN的view不支持畸变参数，所以需要在发送前去畸变
+  // void LogCvMatUndistorted(const std::string&                    path,
+  //                          const cv::Mat&                        mat,
+  //                          const Eigen::Matrix3d&                K,
+  //                          const std::vector<double>&            distortion,
+  //                          std::chrono::steady_clock::time_point stamp =
+  //                              std::chrono::steady_clock::now());
 
   // 静态发布相机信息
   // path应该与图像相同

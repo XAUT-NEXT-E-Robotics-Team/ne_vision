@@ -36,6 +36,11 @@
 cmake_minimum_required(VERSION 3.22.1)
 project(ne_vision_builder)
 
+if(CMAKE_INSTALL_PREFIX_INITIALIZED_TO_DEFAULT)
+  set(CMAKE_INSTALL_PREFIX "${CMAKE_CURRENT_SOURCE_DIR}/install" CACHE PATH
+      "Installation prefix" FORCE)
+endif()
+
 #######################
 # Some basic settings #
 #######################

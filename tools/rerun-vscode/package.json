@@ -1,0 +1,98 @@
+{
+  "name": "rerun-live-panel",
+  "displayName": "Rerun Live Panel",
+  "description": "View a live Rerun stream with a local blueprint in VS Code.",
+  "version": "0.1.4",
+  "publisher": "local-tools",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "main": "./extension.js",
+  "extensionKind": [
+    "workspace"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "command": "rerunLive.open",
+        "title": "Rerun Live: Connect",
+        "icon": {
+          "light": "media/panel-light.svg",
+          "dark": "media/panel.svg"
+        }
+      },
+      {
+        "command": "rerunLive.blueprint",
+        "title": "Rerun Live: Select Blueprint"
+      },
+      {
+        "command": "rerunLive.settings",
+        "title": "Rerun Live: 打开设置",
+        "icon": "$(gear)"
+      }
+    ],
+    "configuration": {
+      "title": "Rerun Live",
+      "properties": {
+        "rerunLive.endpoint": {
+          "type": "string",
+          "default": "rerun+http://127.0.0.1:9876/proxy",
+          "description": "Rerun gRPC proxy URL."
+        },
+        "rerunLive.blueprint": {
+          "type": "string",
+          "default": "",
+          "description": "Blueprint path relative to the workspace folder. A selection from the picker overrides this setting."
+        }
+      }
+    },
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "rerun-live",
+          "title": "Rerun Live",
+          "icon": "media/panel.svg"
+        }
+      ]
+    },
+    "views": {
+      "rerun-live": [
+        {
+          "id": "rerunLive.controls",
+          "name": "连接与配置"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "rerunLive.controls",
+        "contents": "[打开实时面板](command:rerunLive.open)\n[选择蓝图文件](command:rerunLive.blueprint)\n[配置连接地址](command:rerunLive.settings)"
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "rerunLive.open",
+          "group": "navigation@1"
+        }
+      ],
+      "view/title": [
+        {
+          "command": "rerunLive.settings",
+          "when": "view == rerunLive.controls",
+          "group": "navigation"
+        }
+      ]
+    }
+  },
+  "scripts": {
+    "build": "esbuild viewer.js --bundle --format=esm --outfile=dist/viewer.js && node -e \"require('node:fs').copyFileSync('node_modules/@rerun-io/web-viewer/re_viewer_bg.wasm','dist/re_viewer_bg.wasm')\"",
+    "vscode:prepublish": "npm run build",
+    "package": "vsce package --no-dependencies --allow-missing-repository --skip-license"
+  },
+  "devDependencies": {
+    "@rerun-io/web-viewer": "0.37.1",
+    "@vscode/vsce": "4.1.1",
+    "esbuild": "0.28.2"
+  }
+}

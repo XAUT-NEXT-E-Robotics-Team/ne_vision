@@ -41,6 +41,7 @@
 #include "ne_vision/debug/ne_rerun_toolkit.hpp"
 #include "ne_vision/utils/ne_log.hpp"
 #include "rerun/recording_stream.hpp"
+#include "ne_vision/utils/ne_debug.hpp"
 
 namespace ne_vision
 {
@@ -171,6 +172,7 @@ void NeRerunToolkit::LogMarkdown(const std::string&                    path,
 
 void NeRerunToolkit::LogCvMat(const std::string&                    path,
                               const cv::Mat&                        mat,
+                              const int                             quality,
                               std::chrono::steady_clock::time_point stamp)
 {
   if (!IsEnabled())
@@ -198,11 +200,12 @@ void NeRerunToolkit::LogCvMat(const std::string&                    path,
       cv::cvtColor(image, image, cv::COLOR_BGRA2BGR);
 
     std::vector<unsigned char> encoded;
+    NV_ASSERT(quality >= 0 && quality <= 100 && "Quality must be in [0, 100]");
     if (!cv::imencode(
             ".jpg",
             image,
             encoded,
-            {cv::IMWRITE_JPEG_QUALITY, 0, cv::IMWRITE_JPEG_OPTIMIZE, 1}))
+            {cv::IMWRITE_JPEG_QUALITY, quality, cv::IMWRITE_JPEG_OPTIMIZE, 1}))
     {
       NV_WARN("Failed to JPEG-encode image at {}!", path);
       return;
@@ -307,53 +310,6 @@ void NeRerunToolkit::LogBoxes3D(const std::string&                    path,
                      .with_centers(centers)
                      .with_quaternions(rotations)
                      .with_colors(colors));
-}
-
-void NeRerunToolkit::LogCvMatUndistorted(
-    const std::string&                    path,
-    const cv::Mat&                        mat,
-    const Eigen::Matrix3d&                K,
-    const std::vector<double>&            distortion,
-    std::chrono::steady_clock::time_point stamp)
-{
-  if (!IsEnabled())
-    return;
-
-  const auto n = distortion.size();
-  if (!ValidIntrinsics(K) ||
-      !(n == 0 || n == 4 || n == 5 || n == 8 || n == 12 || n == 14) ||
-      !std::all_of(distortion.begin(), distortion.end(), [](double v) {
-        return std::isfinite(v);
-      }))
-  {
-    NV_WARN("Invalid camera intrinsics or distortion at {}!", path);
-    return;
-  }
-  if (mat.empty() || mat.dims != 2 ||
-      (mat.type() != CV_8UC1 && mat.type() != CV_8UC3 && mat.type() != CV_8UC4))
-  {
-    NV_WARN("Expected a non-empty 2D CV_8UC1/3/4 image at {}!", path);
-    return;
-  }
-  if (distortion.empty())
-  {
-    LogCvMat(path, mat, stamp);
-    return;
-  }
-
-  // 显式逐元素转换，避免 Eigen 列主序与 OpenCV 行主序混淆。
-  const cv::Matx33d camera_matrix(K(0, 0),
-                                  K(0, 1),
-                                  K(0, 2),
-                                  K(1, 0),
-                                  K(1, 1),
-                                  K(1, 2),
-                                  K(2, 0),
-                                  K(2, 1),
-                                  K(2, 2));
-  cv::Mat           image;
-  cv::undistort(mat, image, camera_matrix, distortion, camera_matrix);
-  LogCvMat(path, image, stamp);
 }
 
 void NeRerunToolkit::LogStaticPinhole(const std::string&     path,

@@ -13,3 +13,8 @@ scripts/__pycache__/
 .claude/
 GPG-PUB-KEY-INTEL-SW-PRODUCTS.PUB
 .cache/
+
+# Rerun VS Code extension build outputs
+/tools/rerun-vscode/node_modules/
+/tools/rerun-vscode/dist/
+/tools/rerun-vscode/*.vsix

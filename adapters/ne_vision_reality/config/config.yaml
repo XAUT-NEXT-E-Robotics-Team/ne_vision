@@ -60,6 +60,7 @@ auto_aim:
 
 # rerun可视化调试相关
 rerun_debug:
+  jpeg_quality: 50 # Rerun 图像日志的 JPEG 质量，范围 0～100
   enable: true
   type: "online" # 可选：online or file
   path: "rerun+http://127.0.0.1:9876/proxy" # online模式下的rerun server地址，file模式下的rerun文件路径

@@ -54,6 +54,7 @@ public:
 
 private:
   std::string name_;
+  int         jpeg_quality_;
   bool        run_once_flag_ = false;
 
   using Stamp = std::chrono::steady_clock::time_point;
