@@ -7,6 +7,7 @@ ne_vision_sim/ne-vision-sim/.godot/
 ne_vision_sim/ne-vision-sim/gdextensions/ne_vision_gd/
 ne_vision_sim/armor_project/
 scripts/__pycache__/
+/tests/__pycache__/
 .cache/
 .venv/
 .DS_Store
@@ -18,3 +19,8 @@ GPG-PUB-KEY-INTEL-SW-PRODUCTS.PUB
 /tools/rerun-vscode/node_modules/
 /tools/rerun-vscode/dist/
 /tools/rerun-vscode/*.vsix
+
+# Local interactive build configuration
+/CMakeUserPresets.json
+/__pycache__/
+/tests/__pycache__/
