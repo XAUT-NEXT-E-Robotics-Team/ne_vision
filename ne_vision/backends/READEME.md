@@ -113,6 +113,7 @@ sudo docker run --rm -v $PWD:/work -w /work rescue-rknn:2.3.0-arm64 \
 | kl_divergence / channel / 100 | 17/20/23 整个 block | 0.478 / 0.946 / 1.71 | 漏 2 个 |
 | normal / channel / 300 | 17/20/23 整个 block | 0.169 / 0.343 / 0.50 | 66 |
 | normal / channel / 500 | 17/20/23 整个 block | 0.165 / 0.340 / 0.68 | 66 |
+| mmse / channel / 100 | 17/20/23 整个 block | 0.376 / 0.740 / 1.58 | 66 |
 
 结论：
 - 误差不是均匀分布在整个网络里，几乎全部来自检测头正前面那个 C3 block 的 INT8 激活：
@@ -132,3 +133,83 @@ sudo docker run --rm -v $PWD:/work -w /work rescue-rknn:2.3.0-arm64 \
   block 内一半 INT8、一半 FP16 会多出数据类型转换，整块 FP16 只在 block 入口转一次，与全 INT8 主干同速。所以选了整块 FP16。
 - 风险：校准和评估都只用了 test.mp4（同一场景），换了光照或场地后建议用新视频再跑一次
   `eval.py` / `board_eval.py` 核对，必要时用 `--calib-count` 和新视频重新校准。
+
+### 640x480 版：`0526_480.rknn`（4:3 相机，没有补边）
+
+1440x1080 相机是 4:3，letterbox 到 640x640 时上下 80 行全是补边。`0526_480.rknn` 把输入改成 1x3x480x640
+（切头位置不变，输出 3 个 NCHW 检测头 1x66x60x80 / 1x66x30x40 / 1x66x15x20），需要后端支持非正方形输入。
+模型里只有卷积和按 scales 的 Resize，直接改 ONNX 输入维度并重新推导形状即可（`convert.py --input-size`）。
+
+```bash
+sudo docker run --rm -v $PWD:/work -w /work rescue-rknn:2.3.0-arm64 \
+    python -I tools/rknn/convert.py --onnx model/0526.onnx --video video/test.mp4 --work-dir out480 \
+    --mode both --calib-count 100 --input-size 640x480 --crop-aspect 4:3 --fp16-layers @head_c3_lite
+# out480/0526_hybrid.rknn -> model/0526_480.rknn（参数和全部 FP16 张量名见 model/0526_480.rknn.json）
+sudo docker run --rm -v $PWD:/work -w /work rescue-rknn:2.3.0-arm64 \
+    python -I tools/rknn/eval.py --onnx model/0526.onnx --video video/test.mp4 --work-dir out480 \
+    --modes fp16 hybrid --crop-aspect 4:3 --save-inputs out480/eval_inputs.npz
+```
+
+- 量化：w8a8 normal/channel，94 帧校准（test.mp4 居中裁成 4:3，与实车相机一样没有补边）。FP16 层 `@head_c3_lite`：
+  3 个检测头 + model.17 的 Concat、cv3 + model.20、model.23 整块（14/60 个卷积 FP16，46 个 INT8）。
+- 评估：test.mp4 是 16:9，居中裁成 4:3（960x720）模拟相机。参考端仍是 onnxruntime FP32 跑 640x640 letterbox；
+  480 输入的 stride 32 网格和 640x640 对不齐，不能逐锚框比较，用 det 指标：两边各自后处理、按角点距离匹配，
+  原图坐标角点误差乘以 640x640 letterbox 的缩放比换算到 640 坐标系（`det_corner_px_640`），门限平均 < 0.5 px。
+  另外 `vs fp32-in` 是和同尺寸 FP32 模型逐锚框比较，只反映量化误差。
+- 板上 NPU 精度：`board_eval.py --save-outputs` 在板子上保存检测头输出，拿回来用
+  `eval.py --inputs eval_inputs.npz --board-outputs ...` 算 det 指标（用同一份 npz 里的原始帧做参考，
+  不同机器的视频解码结果会差几个灰度）。
+
+**精度**（60 帧；仿真器的参考有 70 个检测，本机 onnxruntime 重算的参考有 69 个，差一个阈值附近的目标）：
+
+| 版本 | det 角点误差 640 坐标系 平均 / p95 / 最大 (px) | vs 同尺寸 FP32 角点 / obj 平均 | 检测 |
+| --- | --- | --- | --- |
+| onnxruntime FP32 480（不量化，输入尺寸本身的影响） | 0.113 / 0.294 / 0.90 | — | 漏 2 |
+| 当前 640 混合量化（`0526.rknn`），仿真器 | 0.182 / 0.384 / 0.84 | — | 漏 2 |
+| RKNN FP16 480，板子 NPU | 0.157 / 0.388 / 0.94 | 0.149 / 0.054 | 漏 2 |
+| **`0526_480.rknn`，仿真器** | **0.238 / 0.529 / 0.99** | 0.258 / 0.132 | 漏 3 |
+| **`0526_480.rknn`，板子 NPU** | **0.261 / 0.500 / 1.39** | 0.304 / 0.145 | **漏 2（与 FP16 480 相同），多 0** |
+
+漏检全是同一块侧面 "4R" 装甲板（第 654/688/705 帧），参考里的 obj logit 只有 0.645 / 0.951 / 0.649（阈值 0.619）。
+只把输入换成 480、不做量化，第 688 帧那块的 obj 就从 1.02 掉到 0.63，正好压在阈值上，所以"不能漏检"这条在 480 下
+连不量化的模型也做不到；量化版漏掉的和 FP16 480 在 NPU 上漏掉的是同两个。连 640x640 的原始 FP16 ONNX 在这组帧上
+也会漏 1 个、多 1 个。
+
+**速度**（板子锁频：CPU / DDR / NPU 调频器都设为 performance，2208 / 2736 / 950 MHz；1440x1080 输入，
+`ne_rknn_bench --pre opencv --out zc`，500 次平均，ms）：
+
+| 模型 | 单核 Detect / rknn_run | 双核 0_1 Detect / rknn_run |
+| --- | --- | --- |
+| `0526.rknn`（640x640） | 15.15 / 11.56 | 12.50 / 8.95 |
+| **`0526_480.rknn`** | **12.98 / 9.45** | **10.69 / 7.20** |
+
+**480 下各 FP16 组合**（仿真器 / 板子 NPU 的 det 角点误差平均，双核 rknn_run 为锁频后 `rknn_run_bench` 两轮）：
+
+| FP16 层（除检测头外） | FP16 卷积 | 仿真器 (px) | 板子 (px) | 双核 rknn_run (ms) |
+| --- | --- | --- | --- | --- |
+| 无 | 3 | 1.011 ✗ | 1.040 ✗（多 1） | 7.05 ~ 7.35 |
+| 17/20/23 的 Concat + cv3（cc） | 6 | 0.368 | 0.353 | 7.53 ~ 7.69 |
+| **17 的 Concat + cv3，20/23 整块（`@head_c3_lite`）** | **14** | **0.238** | **0.261** | **7.44 ~ 7.50** |
+| 17/20/23 整块（`@head_c3`，h3） | 18 | 0.223 | 0.242 | 7.59 ~ 7.80 |
+| 17/20/23 的 cv2、m.0/cv2、Concat、cv3（m2） | 12 | 0.223 | 0.253 | 7.98 ~ 8.05 |
+
+在 h3 基础上再把任何一个 block 改 FP16（逐个试了 0~23）都没有明显改善，第 688 帧那个漏检在所有组合里都在。
+
+**到不了双核 rknn_run ≤ 6.5 ms 的原因**：除检测头外全部 INT8（精度不达标）也要 7.05 ~ 7.35 ms，
+达标方案之间只差约 0.3 ms，所以调整 INT8/FP16 组合已经没有空间。逐层耗时（单核，`rknn_run_bench -d`）：
+卷积 69%，Concat 11%（1.37 ms），INT8/FP16 转换 7%，Add 6%；单个最慢的是第一层 model.0（3 通道输入，0.64 ms）。
+继续缩小输入也不行：onnxruntime FP32（不量化）在 576x448 下 det 误差 0.483 px、多检 4 个，512x384 下 0.538 px，
+已经没有给量化留出余量。
+
+**测速注意**：板子默认 CPU / DDR / NPU 都是 ondemand 调频，DDR 会在 1320/1968/2736 MHz 之间跳，
+同一个模型的 rknn_run 能差 30~50%。测速前先锁频（需要 root，重启后恢复）：
+
+```bash
+echo performance | sudo tee /sys/class/devfreq/dmc/governor /sys/class/devfreq/27700000.npu/governor \
+    /sys/devices/system/cpu/cpufreq/policy0/scaling_governor /sys/devices/system/cpu/cpufreq/policy4/scaling_governor
+```
+
+部署时锁频也直接影响实际帧率。只测 NPU 可以用 `tools/rknn/rknn_run_bench.c`（任意输入尺寸，`-f` 按 DDR 频率分组统计，
+`-d` 打印逐层耗时，`-p` 试 pass-through 输入），用法见文件开头。实测 pass-through 输入（CPU 上 uint8 ^ 0x80 直接写 INT8）
+对 rknn_run 没有稳定的提升。
+

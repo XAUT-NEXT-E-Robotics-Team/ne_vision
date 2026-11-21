@@ -15,6 +15,9 @@
       python -I tools/rknn/convert.py --onnx model/0526.onnx --video video/test.mp4 \
       --work-dir out --mode both --calib-count 100 --fp16-layers @head_c3
   然后把 out/0526_hybrid.rknn 复制为 model/0526.rknn。
+model/0526_480.rknn（640x480 输入，给 4:3 的 1440x1080 相机用，没有补边）：
+  ... convert.py --onnx model/0526.onnx --video video/test.mp4 --work-dir out480 --mode both \
+      --calib-count 100 --input-size 640x480 --crop-aspect 4:3 --fp16-layers @head_c3_lite
 """
 from __future__ import annotations
 
@@ -137,6 +140,51 @@ def cut_heads(onnx_path: Path, out_path: Path) -> Path:
     return out_path
 
 
+def set_input_size(cut: Path, out_path: Path, w: int, h: int) -> Path:
+    """把切头模型的输入改成 1x3xHxW（全卷积 + 按 scales 的 Resize，可以直接改），
+    清掉旧的中间形状标注，重新推导形状并核对 3 个检测头 1x66x(H/s)x(W/s)。"""
+    import onnx
+
+    if w % 32 or h % 32:
+        raise ValueError(f"input {w}x{h}: W and H must be multiples of 32 (max stride)")
+    model = onnx.load(str(cut))
+    g = model.graph
+    dims = g.input[0].type.tensor_type.shape.dim
+    dims[2].dim_value, dims[3].dim_value = h, w
+    del g.value_info[:]
+    for o, (stride, _) in zip(g.output, C.HEADS):
+        od = o.type.tensor_type.shape.dim
+        od[2].dim_value, od[3].dim_value = h // stride, w // stride
+    for n in g.node:
+        if n.op_type in ("Reshape", "Slice", "Expand", "Tile"):
+            raise ValueError(f"{n.name}: {n.op_type} may depend on the input size")
+        if n.op_type == "Resize" and (len(n.input) < 3 or not n.input[2] or len(n.input) > 3):
+            raise ValueError(f"{n.name}: Resize must use scales, not sizes")
+    if [o.name for o in g.output] != C.HEAD_OUTPUT_NAMES:
+        raise ValueError(f"unexpected outputs {[o.name for o in g.output]}")
+    # strict_mode：推导出的检测头形状与上面写入的不一致时直接报错
+    model = onnx.shape_inference.infer_shapes(model, strict_mode=True)
+    onnx.checker.check_model(model)
+    onnx.save(model, str(out_path))
+    return out_path
+
+
+def parse_size(text: str):
+    """"640x480" -> (640, 480)，即 W x H。两边都必须是 32 的倍数（最大 stride）。"""
+    w, h = (int(v) for v in text.lower().split("x"))
+    if w % 32 or h % 32:
+        raise ValueError(f"input size {text}: W and H must be multiples of 32")
+    return w, h
+
+
+def model_input_wh(work: Path):
+    """读 <work>/0526_heads.onnx 的输入尺寸，返回 (W, H)。"""
+    import onnx
+
+    dims = onnx.load(str(Path(work) / f"{CUT_NAME}.onnx")).graph.input[0].type.tensor_type.shape.dim
+    return dims[3].dim_value, dims[2].dim_value
+
+
 def check_cut_with_ort(full: Path, cut: Path, frames) -> float:
     """onnxruntime：切头模型 + Python 解码 应与原模型 output 完全一致（FP32）。"""
     import onnxruntime as ort
@@ -169,7 +217,8 @@ def eval_indices(n_frames: int, count: int = 60):
     return calib_indices(n_frames, count, offset=step // 2)
 
 
-def build_dataset(video: Path, work: Path, count: int) -> Path:
+def build_dataset(video: Path, work: Path, count: int, size=(C.INPUT_SIZE, C.INPUT_SIZE),
+                  crop=None) -> Path:
     calib_dir = work / "calib"
     if calib_dir.exists():
         shutil.rmtree(calib_dir)
@@ -182,7 +231,7 @@ def build_dataset(video: Path, work: Path, count: int) -> Path:
     for i, bgr in C.read_frames(video, idx):
         p = calib_dir / f"{i:05d}.npy"
         # toolkit 要求 npy 为 NCHW；内容是 letterbox 后的 uint8 RGB，归一化由 mean/std 完成
-        np.save(p, C.letterbox(bgr).transpose(2, 0, 1)[None])
+        np.save(p, C.letterbox(C.crop_aspect(bgr, crop), *size).transpose(2, 0, 1)[None])
         lines.append(str(p.resolve()))
     ds = work / "dataset.txt"
     ds.write_text("\n".join(lines) + "\n")
@@ -202,9 +251,12 @@ NECK_OUTPUT_NAMES = [f"/m/model.{i}/cv3/act/Mul_output_0" for i in (17, 20, 23)]
 # head_c3：3 个检测头前面的 C3 block（model.17/20/23）整块 FP16。角点误差几乎全部来自这里
 #          （单独把 model.17 改 FP16，stride 8 头误差 0.58 -> 0.15 px），整块改比只改部分层还快
 #          （block 内不再来回转换 INT8/FP16），板子上与全 INT8 主干同速。
+# head_c3_lite：640x480 版用。model.17（stride 8，80x60，最贵）只把 Concat + cv3 留 FP16，
+#          model.20/23 整块 FP16。板上双核 rknn_run 比 head_c3 快约 0.2 ms，精度略差（见 README）。
 FP16_PRESETS = {
     "neck": NECK_OUTPUT_NAMES,
     "head_c3": [f"/m/model.{i}/" for i in (17, 20, 23)],
+    "head_c3_lite": ["/m/model.17/Concat_output_0", "/m/model.17/cv3/", "/m/model.20/", "/m/model.23/"],
 }
 
 
@@ -315,18 +367,24 @@ def export(rknn, out: Path, manifest: dict):
     return manifest
 
 
-def prepare(onnx_path: Path, video: Path, work: Path, calib_count: int):
-    """检查常数、切头、用 onnxruntime 验证解码。返回 (cut_path, info)。"""
+def prepare(onnx_path: Path, video: Path, work: Path, calib_count: int,
+            size=(C.INPUT_SIZE, C.INPUT_SIZE)):
+    """检查常数、切头、用 onnxruntime 验证解码，必要时改输入尺寸。返回 (cut_path, info)。
+    <work>/0526_fp32.onnx 始终是 640x640 的完整模型（精度评估的参考端）。"""
     work.mkdir(parents=True, exist_ok=True)
     info = verify_decode_constants(onnx_path)
     print("[onnx] decode constants verified:", json.dumps(info["heads"]))
     fp32 = to_fp32(onnx_path, work / "0526_fp32.onnx")
-    cut = cut_heads(fp32, work / f"{CUT_NAME}.onnx")
+    square = size == (C.INPUT_SIZE, C.INPUT_SIZE)
+    cut640 = cut_heads(fp32, work / (f"{CUT_NAME}.onnx" if square else f"{CUT_NAME}_640.onnx"))
     frames = C.read_frames(video, calib_indices(C.video_frame_count(video), 8, offset=3))
-    err = check_cut_with_ort(fp32, cut, frames)
+    err = check_cut_with_ort(fp32, cut640, frames)
     print(f"[onnx] cut + python decode vs full output, max abs diff = {err:.3e}")
     if err > 1e-3:
         raise RuntimeError("python decode does not reproduce the ONNX output")
+    cut = cut640 if square else set_input_size(cut640, work / f"{CUT_NAME}.onnx", *size)
+    if not square:
+        print(f"[onnx] input resized to 1x3x{size[1]}x{size[0]} -> {cut}")
     info.update(cut_decode_max_abs_diff=err, source_onnx=onnx_path.name,
                 source_sha256=sha256(onnx_path), calib_frames=calib_count,
                 calib_video=video.name)
@@ -350,19 +408,28 @@ def main():
     ap.add_argument("--fp16-layers", nargs="*", default=[],
                     help="hybrid 模式下额外保持 FP16 的张量：完整张量名、以 / 结尾的前缀"
                          "（如 /m/model.17/cv3/ 或整个 block /m/model.2/）、或 @预设名")
+    ap.add_argument("--input-size", default="640x640",
+                    help="模型输入 WxH，默认 640x640；4:3 相机（1440x1080）用 640x480，没有补边")
+    ap.add_argument("--crop-aspect", default=None,
+                    help="校准帧先居中裁成这个宽高比，例如 4:3（test.mp4 是 16:9，裁成 4:3 模拟实车相机）")
     ap.add_argument("--verbose", action="store_true", help="打印 RKNN 构建日志（可看每层数据类型）")
     args = ap.parse_args()
+    size = parse_size(args.input_size)
+    crop = tuple(int(v) for v in args.crop_aspect.split(":")) if args.crop_aspect else None
 
     version = importlib.metadata.version("rknn-toolkit2")
     if version != TOOLKIT_VERSION:
         ap.error(f"need rknn-toolkit2 {TOOLKIT_VERSION} (board runtime), found {version}")
 
     work = args.work_dir.resolve()
-    cut, info = prepare(args.onnx.resolve(), args.video.resolve(), work, args.calib_count)
+    cut, info = prepare(args.onnx.resolve(), args.video.resolve(), work, args.calib_count, size)
+    w, h = size
     base_manifest = dict(info, target_platform=TARGET, toolkit_version=version,
-                         input={"name": "images", "runtime": "uint8 RGB NHWC 1x640x640x3, letterbox pad 128",
+                         input={"name": "images",
+                                "runtime": f"uint8 RGB NHWC 1x{h}x{w}x3, letterbox pad 128",
+                                "width": w, "height": h,
                                 "mean": [0, 0, 0], "std": [255, 255, 255]},
-                         outputs=[{"name": n, "shape": [1, 66, 640 // s, 640 // s], "stride": s}
+                         outputs=[{"name": n, "shape": [1, 66, h // s, w // s], "stride": s}
                                   for (s, _), n in zip(C.HEADS, C.HEAD_OUTPUT_NAMES)],
                          board_verified=False)
 
@@ -374,7 +441,7 @@ def main():
             rknn.release()
 
     if args.mode in ("hybrid", "both"):
-        dataset = build_dataset(args.video.resolve(), work, args.calib_count)
+        dataset = build_dataset(args.video.resolve(), work, args.calib_count, size, crop)
         fp16_req = (C.HEAD_OUTPUT_NAMES + (["@neck"] if args.fp16_neck else [])
                     + list(args.fp16_layers))
         _, fp16_layers = hybrid_step1(cut, dataset, work, fp16_req, args.quant_algo,
@@ -384,6 +451,7 @@ def main():
             export(rknn, work / "0526_hybrid.rknn",
                    dict(base_manifest, mode="hybrid", do_quantization=True,
                         calib_frames_used=len(dataset.read_text().split()),
+                        calib_crop_aspect=args.crop_aspect,
                         quantized_dtype="w8a8", quantized_method=args.quant_method,
                         quantized_algorithm=args.quant_algo, float16_layers_args=fp16_req,
                         float16_layers=fp16_layers))
