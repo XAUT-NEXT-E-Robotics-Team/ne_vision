@@ -20,6 +20,7 @@
 | `godot_sim_ov` | Godot 仿真 + OpenVINO | Release |
 | `godot_sim_default` | Godot 仿真 + 空检测后端 | Release |
 | `reality_trt` | Reality 硬件 + TensorRT（NVIDIA） | Release |
+| `reality_rknn` | Reality 硬件 + RKNN（RK3576 NPU） | Release |
 | `reality_ov` | Reality 硬件 + OpenVINO | Release |
 | `reality_default` | Reality 硬件 + 空检测后端 | Release |
 | `all_trt` | Godot 和 Reality + TensorRT（NVIDIA） | Release |
@@ -35,6 +36,8 @@
 
 - `_trt`：选择 `ne_detector_adl_trt`，面向 NVIDIA 平台；目前仍为接口骨架，暂未配置 TensorRT/CUDA 依赖。
 - `_ov`：选择 `ne_detector_adl_ov`，需要 OpenVINO Runtime 和模型文件。
+- `_rknn`：选择 `ne_detector_adl_rknn`，面向 RK3576 NPU；需要 rknpu2 运行时（`librknnrt.so`、`rknn_api.h`，
+  版本与转换工具一致，目前为 2.3.0），由 `RKNN_API_ROOT` 指定（预设为 `/usr`），模型为 `0526.rknn`。
 - `_default`：选择 `ne_detector_default`，不执行检测，适用于不安装推理引擎时的临时编译。
 
 `default` 仍需要项目公共依赖；各适配器和驱动所需的依赖也需安装。
@@ -65,6 +68,7 @@ cmake --install build
 ```bash
 ./build_reality.sh
 ./build_reality.sh reality_ov
+./build_reality.sh reality_rknn
 ```
 
 同时构建两个适配器时，选择对应的 `all_trt`、`all_ov` 或 `all_default`。

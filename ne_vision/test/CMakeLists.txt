@@ -22,3 +22,15 @@ target_include_directories(ne_isla_planner_test PRIVATE ../include ${OpenCV_INCL
 target_link_libraries(ne_isla_planner_test PRIVATE GTest::gtest_main Eigen3::Eigen ${OpenCV_LIBS})
 add_test(NAME ne_isla_planner_angles COMMAND ne_isla_planner_test)
 set_tests_properties(ne_isla_planner_angles PROPERTIES TIMEOUT 30)
+
+# RKNN 后端的纯 CPU 后处理（解码、NMS、letterbox 还原），不需要 NPU 和 RKNN 运行时。
+find_package(OpenCV REQUIRED COMPONENTS core imgproc dnn)
+add_executable(ne_rknn_decode_test
+    ne_rknn_decode_test.cpp
+    ../backends/src/ne_detector_adl_rknn/ne_rknn_decode.cpp)
+target_compile_features(ne_rknn_decode_test PRIVATE cxx_std_20)
+target_include_directories(ne_rknn_decode_test PRIVATE
+    ../include ../backends/src/ne_detector_adl_rknn ${OpenCV_INCLUDE_DIRS})
+target_link_libraries(ne_rknn_decode_test PRIVATE GTest::gtest_main Eigen3::Eigen ${OpenCV_LIBS})
+add_test(NAME ne_rknn_decode COMMAND ne_rknn_decode_test)
+set_tests_properties(ne_rknn_decode PROPERTIES TIMEOUT 30)

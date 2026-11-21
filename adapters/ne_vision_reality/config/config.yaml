@@ -7,6 +7,9 @@ auto_aim:
   detector:
     adl:
       model_path: "<SHARE_DIR>/ne_vision/model/0526"
+      # 仅 RKNN 后端：NPU 核，auto（默认）/ 0 / 1 / 0_1 / all
+      # rknn:
+      #   core_mask: auto
 
   # tracker 2d
   tracker_2d:
