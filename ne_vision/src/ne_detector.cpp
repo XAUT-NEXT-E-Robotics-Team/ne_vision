@@ -82,7 +82,8 @@ void NeDetector::Detect()
   interfaces::NeRobotState_t robot_state;
   NV_CHANNELS.robot_state_sPtr()->Receive(robot_state);
 
-  cv::Mat                frame = frame_i_.frame;
+  // 只读访问，不拷贝图像（frame_i_ 在本函数内一直有效）
+  const cv::Mat&         frame = frame_i_.frame.View();
   NeDetectorBackendRes_t res;
   if (!backend_uPtr_->Detect(frame, robot_state.our_color, res))
   {

@@ -23,6 +23,14 @@ target_link_libraries(ne_isla_planner_test PRIVATE GTest::gtest_main Eigen3::Eig
 add_test(NAME ne_isla_planner_angles COMMAND ne_isla_planner_test)
 set_tests_properties(ne_isla_planner_angles PROPERTIES TIMEOUT 30)
 
+# NeDMat：通道里传图的共享/拷贝语义。
+add_executable(ne_d_mat_test ne_d_mat_test.cpp)
+target_compile_features(ne_d_mat_test PRIVATE cxx_std_20)
+target_include_directories(ne_d_mat_test PRIVATE ../include ${OpenCV_INCLUDE_DIRS})
+target_link_libraries(ne_d_mat_test PRIVATE GTest::gtest_main ${OpenCV_LIBS})
+add_test(NAME ne_d_mat COMMAND ne_d_mat_test)
+set_tests_properties(ne_d_mat PROPERTIES TIMEOUT 30)
+
 # RKNN 后端的纯 CPU 后处理（解码、NMS、letterbox 还原），不需要 NPU 和 RKNN 运行时。
 find_package(OpenCV REQUIRED COMPONENTS core imgproc dnn)
 add_executable(ne_rknn_decode_test
