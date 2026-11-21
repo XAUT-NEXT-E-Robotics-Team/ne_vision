@@ -35,31 +35,48 @@ def obj_logit_threshold(conf: float = CONF_THRESHOLD) -> float:
     return math.log(conf / (1.0 - conf))
 
 
-def letterbox_params(src_w: int, src_h: int):
-    """返回 (scale, resized_w, resized_h, pad_x, pad_y)，整数补边，与 C++ 一致。"""
-    scale = min(INPUT_SIZE / src_w, INPUT_SIZE / src_h)
-    rw = min(INPUT_SIZE, int(math.floor(src_w * scale + 0.5)))  # 与 C++ 相同的四舍五入
-    rh = min(INPUT_SIZE, int(math.floor(src_h * scale + 0.5)))
-    return scale, rw, rh, (INPUT_SIZE - rw) // 2, (INPUT_SIZE - rh) // 2
+def letterbox_params(src_w: int, src_h: int, dst_w: int = INPUT_SIZE, dst_h: int = INPUT_SIZE):
+    """返回 (scale, resized_w, resized_h, pad_x, pad_y)，整数补边，与 C++ 一致。
+    dst_w x dst_h 是模型输入尺寸（默认 640x640；480 版模型是 640x480，W=640、H=480）。"""
+    scale = min(dst_w / src_w, dst_h / src_h)
+    rw = min(dst_w, int(math.floor(src_w * scale + 0.5)))  # 与 C++ 相同的四舍五入
+    rh = min(dst_h, int(math.floor(src_h * scale + 0.5)))
+    return scale, rw, rh, (dst_w - rw) // 2, (dst_h - rh) // 2
 
 
-def letterbox(bgr: np.ndarray) -> np.ndarray:
-    """BGR 原图 -> 640x640x3 uint8 RGB（NHWC 去掉 batch），补边值 128。"""
+def crop_aspect(bgr: np.ndarray, aspect=None) -> np.ndarray:
+    """居中裁成 aspect=(w, h) 的宽高比（例如 (4, 3)，模拟 1440x1080 相机）；None 不裁。"""
+    if not aspect:
+        return bgr
     h, w = bgr.shape[:2]
-    _, rw, rh, px, py = letterbox_params(w, h)
-    canvas = np.full((INPUT_SIZE, INPUT_SIZE, 3), PAD_VALUE, dtype=np.uint8)
+    aw, ah = aspect
+    if w * ah > h * aw:  # 太宽，裁左右
+        nw = h * aw // ah
+        x0 = (w - nw) // 2
+        return bgr[:, x0:x0 + nw]
+    nh = w * ah // aw
+    y0 = (h - nh) // 2
+    return bgr[y0:y0 + nh]
+
+
+def letterbox(bgr: np.ndarray, dst_w: int = INPUT_SIZE, dst_h: int = INPUT_SIZE) -> np.ndarray:
+    """BGR 原图 -> dst_h x dst_w x 3 uint8 RGB（NHWC 去掉 batch），补边值 128。"""
+    h, w = bgr.shape[:2]
+    _, rw, rh, px, py = letterbox_params(w, h, dst_w, dst_h)
+    canvas = np.full((dst_h, dst_w, 3), PAD_VALUE, dtype=np.uint8)
     resized = cv2.resize(bgr, (rw, rh), interpolation=cv2.INTER_LINEAR)
     canvas[py:py + rh, px:px + rw] = cv2.cvtColor(resized, cv2.COLOR_BGR2RGB)
     return canvas
 
 
 def to_onnx_input(rgb_hwc: np.ndarray) -> np.ndarray:
-    """uint8 RGB HWC -> float32 1x3x640x640，除以 255（RKNN 里由 std=255 完成）。"""
+    """uint8 RGB HWC -> float32 1x3xHxW，除以 255（RKNN 里由 std=255 完成）。"""
     return np.ascontiguousarray(rgb_hwc.transpose(2, 0, 1)[None], dtype=np.float32) / 255.0
 
 
 def decode_heads(heads) -> np.ndarray:
-    """3 个 1x66xHxW 检测头 -> 25200x22，行顺序与 ONNX output 相同（head, anchor, y, x）。
+    """3 个 1x66xHxW 检测头 -> Nx22（640x640 输入时 N=25200），行顺序与 ONNX output 相同
+    （head, anchor, y, x）。H、W 取自张量本身，非正方形输入（640x480）同样适用。
 
     k=0..7: raw * anchor_w/h + grid_x/y * stride（没有 0.5 偏移，网络里也没有 sigmoid）；
     k=8..21: 原样输出。
@@ -81,10 +98,12 @@ def decode_heads(heads) -> np.ndarray:
 
 
 def postprocess(rows: np.ndarray, src_w: int, src_h: int,
-                conf: float = CONF_THRESHOLD, nms: float = NMS_THRESHOLD):
-    """25200x22 -> 装甲板列表（原图坐标），逻辑与 TRT 后端 decoder 一致。
+                conf: float = CONF_THRESHOLD, nms: float = NMS_THRESHOLD,
+                dst_w: int = INPUT_SIZE, dst_h: int = INPUT_SIZE):
+    """Nx22 -> 装甲板列表（原图坐标），逻辑与 TRT 后端 decoder 一致。
+    dst_w x dst_h 是模型输入尺寸（letterbox 目标），用于把坐标还原到原图。
 
-    返回 [{"pts": (8,) 原图坐标, "pts640": (8,) 模型坐标, "color": 'R'/'B',
+    返回 [{"pts": (8,) 原图坐标, "pts640": (8,) 模型输入坐标, "color": 'R'/'B',
            "label": str, "obj": float, "score": float}]
     """
     thr = obj_logit_threshold(conf)
@@ -107,7 +126,7 @@ def postprocess(rows: np.ndarray, src_w: int, src_h: int,
     if not cands:
         return []
     idx = np.asarray(cv2.dnn.NMSBoxes(boxes, scores, conf, nms)).reshape(-1)
-    scale, _, _, px, py = letterbox_params(src_w, src_h)
+    scale, _, _, px, py = letterbox_params(src_w, src_h, dst_w, dst_h)
     out = []
     for j in idx:
         pts, color, cls, obj = cands[int(j)]
