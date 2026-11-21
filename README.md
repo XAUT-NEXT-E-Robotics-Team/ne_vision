@@ -10,6 +10,41 @@
 - Ninja
 - C++20 编译器
 
+### Interactive configuration
+
+Run the English build wizard (Python 3, no third-party packages):
+
+```bash
+./configure.py
+# Numbered prompts for basic terminals:
+./configure.py --plain
+# Save and immediately run CMake configuration:
+./configure.py --apply
+```
+
+The four steps select the detector backend, simulation / real vehicle (multi-select),
+build type, and resource installation mode. Use Up/Down to move, Space to select,
+Enter to continue, Left or `b` to go back, and `q` to cancel. Review before saving.
+The next run restores your saved selections. In numbered mode, enter `1,2` to select both targets.
+
+The wizard writes the ignored `CMakeUserPresets.json`, preserving unrelated presets.
+It creates the `local-configured` configure/build preset without changing the shared presets:
+
+```bash
+cmake --preset local-configured
+cmake --build --preset local-configured
+# Run the exact cmake --install command printed by the wizard.
+```
+
+Each combination uses `build/configured/<combination>` and `install/configured/<combination>`.
+The compilation database is inside that build directory. Existing `build/` presets remain usable.
+Symlink/copy applies to resources; binaries keep their normal installation rules.
+Real vehicle selection enables both serial and Hikvision drivers and uses `/opt/MVS`.
+The wizard follows existing presets by using Clang and Ninja; required SDKs and libraries
+must already be installed. TensorRT is currently an interface skeleton, not a working inference backend.
+Saving does not build or install anything; `--apply` only runs CMake configuration.
+To extend the menu, add choices or steps and their CMake variable mappings to `STEPS` in `configure.py`.
+
 ### 预设
 
 预设按“适配器_加速引擎”命名，每个预设都显式设置全部项目配置项，不使用继承。

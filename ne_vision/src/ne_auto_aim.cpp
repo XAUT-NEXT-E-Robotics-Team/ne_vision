@@ -32,7 +32,6 @@
 // Description:
 // Auto-aiming module 实现
 
-#include <Eigen/src/Core/Matrix.h>
 #include <memory>
 #include <cmath>
 #include <mutex>
