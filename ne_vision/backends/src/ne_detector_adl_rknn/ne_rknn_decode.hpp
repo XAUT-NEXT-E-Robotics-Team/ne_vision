@@ -33,7 +33,9 @@
 // RKNN 后端的纯 CPU 后处理：检测头解码、NMS、letterbox 还原。
 // 不依赖 RKNN 运行时，可以脱离 NPU 单独测试（见 test/ne_rknn_decode_test.cpp）。
 //
-// 模型在 3 个检测头（/m/model.24/m.{0,1,2}/Conv）处切开，每个头输出 NCHW 1x66xHxW，
+// 模型在 3 个检测头（/m/model.24/m.{0,1,2}/Conv）处切开，每个头逻辑上是 1x66xHxW，
+// 内存布局可以是 NCHW float（rknn_outputs_get want_float）或 NPU 原生 NC1HWC2 fp16（零拷贝输出），
+// 见 HeadTensor_t。输入不要求正方形（640x640 或 640x480 等，H、W 都是 32 的倍数）。
 // 66 = 3 个锚框 x 22 通道，通道号 c = a*22+k：
 //   k=0..7  4 个角点 (x,y)，顺序 LT, LB, RB, RT，需要解码：raw*anchor_w/h + grid*stride
 //   k=8     obj logit；k=9..12 颜色 logit；k=13..21 类别 logit（网络里没有 sigmoid）
@@ -81,11 +83,20 @@ inline constexpr std::array<const char*, 9> kLabels{
 inline constexpr int kIgnoreLabel = 7;
 
 // 一个检测头的 NCHW float 数据（1x66xHxW，连续存放）
+// 检测头张量的内存布局
+enum class HeadLayout
+{
+  kNchwF32,    // float，偏移 c*H*W + y*W + x
+  kNc1hwc2F16, // fp16（IEEE half），偏移 ((c/c2)*H*W + y*W + x)*c2 + c%c2，RKNN 原生输出
+};
+
 struct HeadTensor_t
 {
-  const float* data = nullptr;
-  int          h = 0;
-  int          w = 0;
+  const void* data = nullptr;
+  int         h = 0;
+  int         w = 0;
+  HeadLayout  layout = HeadLayout::kNchwF32;
+  int         c2 = 1; // 仅 kNc1hwc2F16 使用
 };
 
 // 解码后的候选框，坐标在 640x640 输入坐标系
@@ -108,7 +119,11 @@ struct Letterbox_t
 };
 
 // 等比缩放到 640x640 内，居中，整数补边
-Letterbox_t ComputeLetterbox(int src_w, int src_h);
+// 等比缩放到 dst_w x dst_h 并居中补边（默认 640x640）
+Letterbox_t ComputeLetterbox(int src_w,
+                             int src_h,
+                             int dst_w = kInputSize,
+                             int dst_h = kInputSize);
 
 // sigmoid(x) >= conf  <=>  x >= log(conf / (1 - conf))
 float ObjLogitThreshold(float conf);

@@ -97,3 +97,16 @@ target_include_directories(ne_vision PRIVATE
 )
 # ne_vision 是静态库，直接用库文件的完整路径，下游目标（适配器）链接时也能找到。
 target_link_libraries(ne_vision PRIVATE "${RKNN_RT_LIBRARY}")
+
+# 可选：RGA 硬件做 letterbox 缩放 + BGR->RGB（librga，板子上是 librga-dev）。
+# 找不到时只用 OpenCV 预处理。
+find_path(RGA_INCLUDE_DIR rga/im2d.hpp HINTS "${RKNN_API_ROOT}/include")
+find_library(RGA_LIBRARY rga HINTS "${RKNN_API_ROOT}/lib")
+if(RGA_INCLUDE_DIR AND RGA_LIBRARY)
+    message(STATUS "[ne_detector_adl_rknn] librga: ${RGA_LIBRARY} (RGA preprocessing enabled)")
+    target_compile_definitions(ne_vision PRIVATE NE_RKNN_WITH_RGA)
+    target_include_directories(ne_vision PRIVATE "${RGA_INCLUDE_DIR}")
+    target_link_libraries(ne_vision PRIVATE "${RGA_LIBRARY}")
+else()
+    message(STATUS "[ne_detector_adl_rknn] librga not found, OpenCV preprocessing only")
+endif()

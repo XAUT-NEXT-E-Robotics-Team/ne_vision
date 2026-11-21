@@ -37,6 +37,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "opencv2/core.hpp"
 #include "opencv2/dnn.hpp"
 
 namespace ne_vision
@@ -46,17 +47,17 @@ namespace backend
 namespace rknn_post
 {
 
-Letterbox_t ComputeLetterbox(int src_w, int src_h)
+Letterbox_t ComputeLetterbox(int src_w, int src_h, int dst_w, int dst_h)
 {
   Letterbox_t lb;
-  lb.scale = std::min(static_cast<double>(kInputSize) / src_w,
-                      static_cast<double>(kInputSize) / src_h);
-  lb.resized_w = std::min(kInputSize,
-                          static_cast<int>(std::floor(src_w * lb.scale + 0.5)));
-  lb.resized_h = std::min(kInputSize,
-                          static_cast<int>(std::floor(src_h * lb.scale + 0.5)));
-  lb.pad_x = (kInputSize - lb.resized_w) / 2;
-  lb.pad_y = (kInputSize - lb.resized_h) / 2;
+  lb.scale = std::min(static_cast<double>(dst_w) / src_w,
+                      static_cast<double>(dst_h) / src_h);
+  lb.resized_w =
+      std::min(dst_w, static_cast<int>(std::floor(src_w * lb.scale + 0.5)));
+  lb.resized_h =
+      std::min(dst_h, static_cast<int>(std::floor(src_h * lb.scale + 0.5)));
+  lb.pad_x = (dst_w - lb.resized_w) / 2;
+  lb.pad_y = (dst_h - lb.resized_h) / 2;
   return lb;
 }
 
@@ -65,6 +66,85 @@ float ObjLogitThreshold(float conf)
   return static_cast<float>(std::log(static_cast<double>(conf) / (1.0 - conf)));
 }
 
+namespace
+{
+
+// 按布局取第 c 个通道、位置 off (= y*W + x) 的值
+struct NchwF32
+{
+  const float* p;
+  int          hw;
+  float        operator()(int c, int off) const { return p[c * hw + off]; }
+};
+
+struct Nc1hwc2F16
+{
+  const cv::float16_t* p;
+  int                  hw;
+  int                  c2;
+  float                operator()(int c, int off) const
+  {
+    return static_cast<float>(p[((c / c2) * hw + off) * c2 + c % c2]);
+  }
+};
+
+template <typename Get>
+void DecodeHead(const HeadSpec_t&         spec,
+                int                       h,
+                int                       w,
+                const Get&                get,
+                float                     obj_logit_threshold,
+                std::vector<Candidate_t>& out)
+{
+  for (int a = 0; a < kNumAnchors; ++a)
+  {
+    const int   c0 = a * kRowChannels;
+    const float aw = spec.anchors[a * 2];
+    const float ah = spec.anchors[a * 2 + 1];
+    for (int y = 0; y < h; ++y)
+    {
+      for (int x = 0; x < w; ++x)
+      {
+        const int off = y * w + x;
+        auto      at = [&](int k) { return get(c0 + k, off); };
+
+        const float obj = at(8);
+        if (!(obj >= obj_logit_threshold)) // NaN 也丢掉
+          continue;
+
+        // argmax 取第一个最大值，与 cv::minMaxLoc 相同
+        int color = 0;
+        for (int k = 1; k < 4; ++k)
+          if (at(9 + k) > at(9 + color))
+            color = k;
+        if (color == 2 || color == 3) // 只保留红蓝
+          continue;
+
+        int cls = 0;
+        for (int k = 1; k < 9; ++k)
+          if (at(13 + k) > at(13 + cls))
+            cls = k;
+
+        Candidate_t c;
+        const float gx = static_cast<float>(x * spec.stride);
+        const float gy = static_cast<float>(y * spec.stride);
+        for (int k = 0; k < 8; k += 2)
+        {
+          c.pts[k] = at(k) * aw + gx;
+          c.pts[k + 1] = at(k + 1) * ah + gy;
+        }
+        c.obj_logit = obj;
+        c.cls_logit = at(13 + cls);
+        c.color = color;
+        c.cls = cls;
+        out.push_back(c);
+      }
+    }
+  }
+}
+
+} // namespace
+
 void DecodeHeads(const std::array<HeadTensor_t, kNumHeads>& heads,
                  float                                      obj_logit_threshold,
                  std::vector<Candidate_t>&                  out)
@@ -72,54 +152,16 @@ void DecodeHeads(const std::array<HeadTensor_t, kNumHeads>& heads,
   out.clear();
   for (int hi = 0; hi < kNumHeads; ++hi)
   {
-    const HeadSpec_t&   spec = kHeads[hi];
     const HeadTensor_t& t = heads[hi];
     const int           hw = t.h * t.w;
-    for (int a = 0; a < kNumAnchors; ++a)
-    {
-      const float* base = t.data + static_cast<size_t>(a) * kRowChannels * hw;
-      const float  aw = spec.anchors[a * 2];
-      const float  ah = spec.anchors[a * 2 + 1];
-      for (int y = 0; y < t.h; ++y)
-      {
-        for (int x = 0; x < t.w; ++x)
-        {
-          const int off = y * t.w + x;
-          auto      at = [&](int k) { return base[k * hw + off]; };
-
-          const float obj = at(8);
-          if (!(obj >= obj_logit_threshold)) // NaN 也丢掉
-            continue;
-
-          // argmax 取第一个最大值，与 cv::minMaxLoc 相同
-          int color = 0;
-          for (int k = 1; k < 4; ++k)
-            if (at(9 + k) > at(9 + color))
-              color = k;
-          if (color == 2 || color == 3) // 只保留红蓝
-            continue;
-
-          int cls = 0;
-          for (int k = 1; k < 9; ++k)
-            if (at(13 + k) > at(13 + cls))
-              cls = k;
-
-          Candidate_t c;
-          const float gx = static_cast<float>(x * spec.stride);
-          const float gy = static_cast<float>(y * spec.stride);
-          for (int k = 0; k < 8; k += 2)
-          {
-            c.pts[k] = at(k) * aw + gx;
-            c.pts[k + 1] = at(k + 1) * ah + gy;
-          }
-          c.obj_logit = obj;
-          c.cls_logit = at(13 + cls);
-          c.color = color;
-          c.cls = cls;
-          out.push_back(c);
-        }
-      }
-    }
+    if (t.layout == HeadLayout::kNc1hwc2F16)
+      DecodeHead(kHeads[hi], t.h, t.w,
+                 Nc1hwc2F16{static_cast<const cv::float16_t*>(t.data), hw, t.c2},
+                 obj_logit_threshold, out);
+    else
+      DecodeHead(kHeads[hi], t.h, t.w,
+                 NchwF32{static_cast<const float*>(t.data), hw},
+                 obj_logit_threshold, out);
   }
 }
 

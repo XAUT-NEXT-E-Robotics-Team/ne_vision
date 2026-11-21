@@ -34,3 +34,39 @@ target_include_directories(ne_rknn_decode_test PRIVATE
 target_link_libraries(ne_rknn_decode_test PRIVATE GTest::gtest_main Eigen3::Eigen ${OpenCV_LIBS})
 add_test(NAME ne_rknn_decode COMMAND ne_rknn_decode_test)
 set_tests_properties(ne_rknn_decode PROPERTIES TIMEOUT 30)
+
+# RKNN 后端性能测试：只在能找到 rknpu2 运行时（板子上）时编译，不加入 ctest。
+# 用法见 ne_rknn_bench.cpp 开头的说明。
+set(RKNN_API_ROOT "/usr" CACHE PATH "rknpu2 runtime root (rknn_api.h, librknnrt.so)")
+find_path(RKNN_API_INCLUDE_DIR rknn_api.h
+    HINTS "${RKNN_API_ROOT}/include" "${RKNN_API_ROOT}" NO_DEFAULT_PATH)
+find_library(RKNN_RT_LIBRARY rknnrt
+    HINTS "${RKNN_API_ROOT}/lib" "${RKNN_API_ROOT}/aarch64"
+          "${RKNN_API_ROOT}/lib/aarch64-linux-gnu" "${RKNN_API_ROOT}" NO_DEFAULT_PATH)
+if(RKNN_API_INCLUDE_DIR AND RKNN_RT_LIBRARY)
+    if(NOT TARGET yaml-cpp)
+        add_subdirectory(../3rds/yaml-cpp ${CMAKE_CURRENT_BINARY_DIR}/yaml-cpp EXCLUDE_FROM_ALL)
+    endif()
+    find_package(OpenCV REQUIRED COMPONENTS core imgproc videoio)
+    add_executable(ne_rknn_bench
+        ne_rknn_bench.cpp
+        ../backends/src/ne_detector_adl_rknn/ne_detector_adl_rknn.cpp
+        ../backends/src/ne_detector_adl_rknn/ne_rknn_decode.cpp
+        ../src/ne_log.cpp)
+    target_compile_features(ne_rknn_bench PRIVATE cxx_std_20)
+    target_include_directories(ne_rknn_bench PRIVATE
+        ../include ../backends/src/ne_detector_adl_rknn
+        ${RKNN_API_INCLUDE_DIR} ${OpenCV_INCLUDE_DIRS})
+    target_link_libraries(ne_rknn_bench PRIVATE
+        "${RKNN_RT_LIBRARY}" yaml-cpp spdlog::spdlog Eigen3::Eigen ${OpenCV_LIBS})
+    find_path(RGA_INCLUDE_DIR rga/im2d.hpp HINTS "${RKNN_API_ROOT}/include")
+    find_library(RGA_LIBRARY rga HINTS "${RKNN_API_ROOT}/lib")
+    if(RGA_INCLUDE_DIR AND RGA_LIBRARY)
+        target_compile_definitions(ne_rknn_bench PRIVATE NE_RKNN_WITH_RGA)
+        target_include_directories(ne_rknn_bench PRIVATE "${RGA_INCLUDE_DIR}")
+        target_link_libraries(ne_rknn_bench PRIVATE "${RGA_LIBRARY}")
+    endif()
+else()
+    message(STATUS "rknn_api.h / librknnrt.so not found under RKNN_API_ROOT=${RKNN_API_ROOT}, "
+                   "skipping ne_rknn_bench")
+endif()
