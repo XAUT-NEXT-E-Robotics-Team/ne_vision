@@ -17,7 +17,7 @@ class WizardTests(unittest.TestCase):
     def test_all_combinations(self):
         directories = set()
         for backend, targets, kind, mode in itertools.product(
-                ['default', 'ov', 'trt'], [['simulation'], ['reality'], ['simulation', 'reality']],
+                ['default', 'ov', 'trt', 'rknn'], [['simulation'], ['reality'], ['simulation', 'reality']],
                 ['Release', 'Debug', 'RelWithDebInfo', 'MinSizeRel'], ['symlink', 'copy']):
             values = dict(backend=[backend], targets=targets, build_type=[kind], install=[mode])
             preset, _ = wizard.make_presets(values)
@@ -28,7 +28,7 @@ class WizardTests(unittest.TestCase):
             self.assertEqual(cache['CMAKE_BUILD_TYPE'], kind)
             self.assertEqual(cache['USE_SYMLINK_INSTALL'], 'ON' if mode == 'symlink' else 'OFF')
             directories.add(preset['binaryDir'])
-        self.assertEqual(len(directories), 72)
+        self.assertEqual(len(directories), 96)
 
     def test_save_preserves_other_presets_and_refuses_collision(self):
         with tempfile.TemporaryDirectory() as folder:

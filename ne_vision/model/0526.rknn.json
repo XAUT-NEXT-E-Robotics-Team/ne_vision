@@ -1,0 +1,169 @@
+{
+  "onnx_opset": 11,
+  "heads": [
+    {
+      "name": "/m/model.24/m.0/Conv_output_0",
+      "stride": 8,
+      "anchors": [
+        10,
+        13,
+        16,
+        30,
+        33,
+        23
+      ]
+    },
+    {
+      "name": "/m/model.24/m.1/Conv_output_0",
+      "stride": 16,
+      "anchors": [
+        30,
+        61,
+        62,
+        45,
+        59,
+        119
+      ]
+    },
+    {
+      "name": "/m/model.24/m.2/Conv_output_0",
+      "stride": 32,
+      "anchors": [
+        116,
+        90,
+        156,
+        198,
+        373,
+        326
+      ]
+    }
+  ],
+  "cut_decode_max_abs_diff": 0.0,
+  "source_onnx": "0526.onnx",
+  "source_sha256": "b53470b42a5778aca8f3382ebe3c623482599cbf8ebad2e9a0dcc0c7f42c9255",
+  "calib_frames": 100,
+  "calib_video": "test.mp4",
+  "target_platform": "rk3576",
+  "toolkit_version": "2.3.0",
+  "input": {
+    "name": "images",
+    "runtime": "uint8 RGB NHWC 1x480x640x3, letterbox pad 128",
+    "width": 640,
+    "height": 480,
+    "mean": [
+      0,
+      0,
+      0
+    ],
+    "std": [
+      255,
+      255,
+      255
+    ]
+  },
+  "outputs": [
+    {
+      "name": "/m/model.24/m.0/Conv_output_0",
+      "shape": [
+        1,
+        66,
+        60,
+        80
+      ],
+      "stride": 8
+    },
+    {
+      "name": "/m/model.24/m.1/Conv_output_0",
+      "shape": [
+        1,
+        66,
+        30,
+        40
+      ],
+      "stride": 16
+    },
+    {
+      "name": "/m/model.24/m.2/Conv_output_0",
+      "shape": [
+        1,
+        66,
+        15,
+        20
+      ],
+      "stride": 32
+    }
+  ],
+  "board_verified": true,
+  "mode": "hybrid",
+  "do_quantization": true,
+  "calib_frames_used": 94,
+  "calib_crop_aspect": "4:3",
+  "quantized_dtype": "w8a8",
+  "quantized_method": "channel",
+  "quantized_algorithm": "normal",
+  "float16_layers_args": [
+    "/m/model.24/m.0/Conv_output_0",
+    "/m/model.24/m.1/Conv_output_0",
+    "/m/model.24/m.2/Conv_output_0",
+    "@head_c3_lite"
+  ],
+  "float16_layers": [
+    "/m/model.24/m.0/Conv_output_0",
+    "/m/model.24/m.1/Conv_output_0",
+    "/m/model.24/m.2/Conv_output_0",
+    "/m/model.17/Concat_output_0",
+    "/m/model.17/cv3/conv/Conv_output_0",
+    "/m/model.17/cv3/act/Mul_output_0",
+    "/m/model.20/cv1/conv/Conv_output_0",
+    "/m/model.20/cv1/act/Mul_output_0",
+    "/m/model.20/m/m.0/cv1/conv/Conv_output_0",
+    "/m/model.20/m/m.0/cv1/act/Mul_output_0",
+    "/m/model.20/m/m.0/cv2/conv/Conv_output_0",
+    "/m/model.20/m/m.0/cv2/act/Mul_output_0",
+    "/m/model.20/cv2/conv/Conv_output_0",
+    "/m/model.20/cv2/act/Mul_output_0",
+    "/m/model.20/Concat_output_0",
+    "/m/model.20/cv3/conv/Conv_output_0",
+    "/m/model.20/cv3/act/Mul_output_0",
+    "/m/model.23/cv1/conv/Conv_output_0",
+    "/m/model.23/cv1/act/Mul_output_0",
+    "/m/model.23/m/m.0/cv1/conv/Conv_output_0",
+    "/m/model.23/m/m.0/cv1/act/Mul_output_0",
+    "/m/model.23/m/m.0/cv2/conv/Conv_output_0",
+    "/m/model.23/m/m.0/cv2/act/Mul_output_0",
+    "/m/model.23/cv2/conv/Conv_output_0",
+    "/m/model.23/cv2/act/Mul_output_0",
+    "/m/model.23/Concat_output_0",
+    "/m/model.23/cv3/conv/Conv_output_0",
+    "/m/model.23/cv3/act/Mul_output_0"
+  ],
+  "rknn": "0526.rknn",
+  "rknn_sha256": "3e261c23f5ce3917d84117b7bbc58437107fc70347d61b6cc6bf77849c18020e",
+  "rknn_bytes": 5215640,
+  "board_check": {
+    "date": "2026-11-21",
+    "board": "ROCK 4D RK3576, librknnrt 2.3.0, governors locked to performance (CPU 2208 MHz, DDR 2736 MHz, NPU 950 MHz)",
+    "eval": "60 frames of test.mp4 center-cropped to 4:3, reference onnxruntime FP32 640x640 letterbox, det metric",
+    "det_corner_px_640": {
+      "mean": 0.261,
+      "p95": 0.5,
+      "max": 1.39
+    },
+    "det": "67/69, missing 2 (ref obj logit 0.972, 0.67; FP16 480 on the NPU misses the same two), extra 0",
+    "simulator_det_corner_px_640": {
+      "mean": 0.238,
+      "p95": 0.529,
+      "max": 0.99
+    },
+    "ne_rknn_bench_1440x1080_opencv_zc_ms": {
+      "core0": {
+        "detect": 12.98,
+        "rknn_run": 9.45
+      },
+      "core0_1": {
+        "detect": 10.69,
+        "rknn_run": 7.2
+      }
+    }
+  }
+}

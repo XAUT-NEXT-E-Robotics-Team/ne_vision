@@ -3,9 +3,9 @@ set -euo pipefail
 
 preset="${1:-reality_default}"
 case "$preset" in
-    reality_trt|reality_ov|reality_default) ;;
+    reality_trt|reality_rknn|reality_ov|reality_default) ;;
     *)
-        echo "Usage: $0 [reality_trt|reality_ov|reality_default]" >&2
+        echo "Usage: $0 [reality_trt|reality_rknn|reality_ov|reality_default]" >&2
         exit 1
         ;;
 esac

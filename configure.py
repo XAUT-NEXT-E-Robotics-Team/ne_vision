@@ -19,7 +19,8 @@ STEPS = [
      "choices": [
          ("default", "Default (no detection)", {"NE_VISION_DETECTOR_BACKEND": "ne_detector_default"}),
          ("ov", "OpenVINO (requires OpenVINO Runtime)", {"NE_VISION_DETECTOR_BACKEND": "ne_detector_adl_ov"}),
-         ("trt", "TensorRT / NVIDIA (currently an interface skeleton)", {"NE_VISION_DETECTOR_BACKEND": "ne_detector_adl_trt"})],
+         ("trt", "TensorRT / NVIDIA (currently an interface skeleton)", {"NE_VISION_DETECTOR_BACKEND": "ne_detector_adl_trt"}),
+         ("rknn", "RKNN / RK3576 NPU (requires librknnrt 2.3.0)", {"NE_VISION_DETECTOR_BACKEND": "ne_detector_adl_rknn", "RKNN_API_ROOT": "/usr"})],
      "default": ["default"]},
     {"key": "targets", "title": "Build targets (select one or both)", "multi": True,
      "choices": [

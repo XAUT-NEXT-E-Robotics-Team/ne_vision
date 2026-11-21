@@ -116,7 +116,7 @@ void NeRerunDebug::DebugTask()
       }
     }
 
-    NV_RERUN_REC.LogCvMat(name_ + NVD_CAMERA_FRAME_P, msg.frame, jpeg_quality_, msg.cap_stamp);
+    NV_RERUN_REC.LogCvMat(name_ + NVD_CAMERA_FRAME_P, msg.frame.View(), jpeg_quality_, msg.cap_stamp);
     last_frame_stamp_ = msg.cap_stamp;
   }
 

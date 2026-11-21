@@ -34,8 +34,17 @@
 // multi-threading. If you try to copy a cv::Mat from a channel and you try to
 // change it, it will change the original cv::Mat. It could be VERY DANGEROUS.
 //
-// So we wrap cv::Mat with a deep copy version.
+// So we wrap cv::Mat: NeDMat owns an immutable image.
+//   - Constructing from a cv::Mat deep copies once, so the caller's buffer
+//     (camera SDK buffer, reused VideoCapture frame...) may be reused freely.
+//   - Copies of NeDMat share that immutable buffer (cv::Mat refcount is
+//     atomic), so passing it through channels costs no image copy.
+//     NeDMat never modifies its buffer, which is what makes sharing safe.
+//   - Converting to cv::Mat returns a private deep copy that may be modified.
+//   - View() gives read-only access without copying; do NOT write through it.
 //
+// 1440x1080 BGR: one deep copy is ~0.9 ms on RK3576. Before sharing, a frame
+// was copied 6 times between UpdateFrame and the detector.
 
 #pragma once
 
@@ -44,7 +53,6 @@
 namespace ne_vision
 {
 
-// cv::Mat couldn't be inherited, because it doesn't support virtual destructor.
 class NeDMat final
 {
 public:
@@ -53,51 +61,23 @@ public:
   NeDMat(const cv::Mat& src)
   {
     if (!src.empty())
-      mat_ = src.clone(); // We should insure to deep copy the mat
+      mat_ = src.clone(); // the only deep copy on the way in
   }
 
-  /* === Copy Semantics === */
-
-  // Copy constructor
-  NeDMat(const NeDMat& other)
-  {
-    if (!other.mat_.empty())
-      mat_ = other.mat_.clone();
-  }
-
-  // Copy overload
-  NeDMat& operator=(const NeDMat& other)
-  {
-    if (this != &other)
-    {
-      if (!other.mat_.empty())
-        mat_ = other.mat_.clone();
-      else
-        mat_.release();
-    }
-    return *this;
-  }
-
-  /* === Move Semantics === */
-
-  // Move constructor
-  NeDMat(NeDMat&& other) noexcept : mat_(std::move(other.mat_)) {}
-
-  // Move overload
-  NeDMat& operator=(NeDMat&& other) noexcept
-  {
-    if (this != &other)
-      mat_ = std::move(other.mat_);
-    return *this;
-  }
+  /* === Copy / Move: share the immutable buffer === */
+  NeDMat(const NeDMat& other) = default;
+  NeDMat& operator=(const NeDMat& other) = default;
+  NeDMat(NeDMat&& other) noexcept = default;
+  NeDMat& operator=(NeDMat&& other) noexcept = default;
 
   /* === Utility Functions === */
-
+  // Private, modifiable deep copy.
   operator cv::Mat() const { return mat_.empty() ? cv::Mat() : mat_.clone(); }
-
-  bool     Empty() const { return mat_.empty(); }
-  cv::Size Size() const { return mat_.size(); }
-  int      Type() const { return mat_.type(); }
+  // Read-only view of the shared buffer, valid while this NeDMat is alive.
+  const cv::Mat& View() const { return mat_; }
+  bool           Empty() const { return mat_.empty(); }
+  cv::Size       Size() const { return mat_.size(); }
+  int            Type() const { return mat_.type(); }
 
 private:
   cv::Mat mat_;

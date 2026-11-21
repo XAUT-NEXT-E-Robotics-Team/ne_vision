@@ -44,6 +44,7 @@ set(NE_VISION_DETECTOR_BACKENDS
     ne_detector_default
     ne_detector_adl_ov
     ne_detector_adl_trt
+    ne_detector_adl_rknn
 )
 
 # 设置构建什么后端，默认使用不依赖推理框架的 ne_detector_default。
