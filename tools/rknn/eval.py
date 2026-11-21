@@ -107,15 +107,16 @@ def main():
     ap.add_argument("--report", type=Path, default=None, help="JSON 报告输出路径")
     ap.add_argument("--dump-dir", type=Path, default=None,
                     help="保存 RKNN 输出的检测头（.f32）和帧，用于 C++ 解码对拍")
+    ap.add_argument("--save-inputs", type=Path, default=None,
+                    help="把评估帧（letterbox 后的 uint8 RGB NHWC）存成 npz，给 board_eval.py 在板子上用")
     args = ap.parse_args()
 
     import onnxruntime as ort
 
     work = args.work_dir.resolve()
     n = C.video_frame_count(args.video)
-    # 校准帧从 0 开始均匀取，这里偏移半个步长，保证不重叠
-    step = max(1, n // args.frames)
-    frames = C.read_frames(args.video, convert.calib_indices(n, args.frames, offset=step // 2))
+    # 评估帧偏移半个步长；convert.py 建校准集时会去掉与（默认 60 个）评估帧重合的帧
+    frames = C.read_frames(args.video, convert.eval_indices(n, args.frames))
     print(f"[eval] {len(frames)} frames from {args.video.name}")
 
     so = ort.SessionOptions()
@@ -125,6 +126,10 @@ def main():
         ap.error(f"{fp32_path} not found, run convert.py first")
     sess = ort.InferenceSession(str(fp32_path), so, providers=["CPUExecutionProvider"])
     inputs = [(i, bgr, C.letterbox(bgr)) for i, bgr in frames]
+    if args.save_inputs:
+        np.savez_compressed(args.save_inputs, idx=np.array([i for i, _, _ in inputs]),
+                            rgb=np.stack([rgb for _, _, rgb in inputs]))
+        print(f"[eval] saved {len(inputs)} inputs -> {args.save_inputs}")
     refs = [sess.run(None, {"images": C.to_onnx_input(rgb)})[0][0] for _, _, rgb in inputs]
     thr = C.obj_logit_threshold()
 

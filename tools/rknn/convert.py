@@ -3,15 +3,18 @@
 
 两种模式（--mode）：
   fp16    不量化，全部 FP16，作为精度基准
-  hybrid  混合量化：主干 INT8（w8a8），3 个检测头卷积保持 FP16
+  hybrid  混合量化：主干 INT8（w8a8），3 个检测头卷积保持 FP16，
+          --fp16-layers 指定的层（或整个 block）也保持 FP16
 
 解码（锚框、网格）不放在网络里，由 C++ 后端用 FP32 完成：坐标 (0-640) 和 logit
 混在同一个张量里，INT8/FP16 都会损失角点精度。
 
-需要 rknn-toolkit2 2.3.0（Linux），推荐在 rescue-rknn:2.3.0-arm64 镜像里运行：
+需要 rknn-toolkit2 2.3.0（Linux），推荐在 rescue-rknn:2.3.0-arm64 镜像里运行。
+当前提交的 model/0526.rknn（混合量化，检测头前的 C3 block 保持 FP16）：
   sudo docker run --rm -v $PWD:/work -w /work rescue-rknn:2.3.0-arm64 \
       python -I tools/rknn/convert.py --onnx model/0526.onnx --video video/test.mp4 \
-      --work-dir out --mode both
+      --work-dir out --mode both --calib-count 100 --fp16-layers @head_c3
+  然后把 out/0526_hybrid.rknn 复制为 model/0526.rknn。
 """
 from __future__ import annotations
 
@@ -20,6 +23,7 @@ import hashlib
 import importlib.metadata
 import json
 import os
+import re
 import shutil
 import sys
 from pathlib import Path
@@ -159,12 +163,21 @@ def calib_indices(n_frames: int, count: int, offset: int = 0):
     return [i for i in range(offset, n_frames, step)][:count]
 
 
+def eval_indices(n_frames: int, count: int = 60):
+    """eval.py / quant_search.py 的评估帧：均匀抽帧，偏移半个步长。"""
+    step = max(1, n_frames // count)
+    return calib_indices(n_frames, count, offset=step // 2)
+
+
 def build_dataset(video: Path, work: Path, count: int) -> Path:
     calib_dir = work / "calib"
     if calib_dir.exists():
         shutil.rmtree(calib_dir)
     calib_dir.mkdir(parents=True)
-    idx = calib_indices(C.video_frame_count(video), count)
+    n = C.video_frame_count(video)
+    # 校准帧较多时（步长小于评估步长）会和评估帧重合，去掉重合的帧
+    held_out = set(eval_indices(n))
+    idx = [i for i in calib_indices(n, count) if i not in held_out]
     lines = []
     for i, bgr in C.read_frames(video, idx):
         p = calib_dir / f"{i:05d}.npy"
@@ -185,13 +198,53 @@ def build_dataset(video: Path, work: Path, count: int) -> Path:
 NECK_OUTPUT_NAMES = [f"/m/model.{i}/cv3/act/Mul_output_0" for i in (17, 20, 23)]
 
 
-def rknn_config(rknn, quantize: bool, quant_algo: str = "normal"):
+# 推荐的混合量化 FP16 层（tools/rknn/quant_search.py 搜出来的，见 backends/READEME.md）
+# head_c3：3 个检测头前面的 C3 block（model.17/20/23）整块 FP16。角点误差几乎全部来自这里
+#          （单独把 model.17 改 FP16，stride 8 头误差 0.58 -> 0.15 px），整块改比只改部分层还快
+#          （block 内不再来回转换 INT8/FP16），板子上与全 INT8 主干同速。
+FP16_PRESETS = {
+    "neck": NECK_OUTPUT_NAMES,
+    "head_c3": [f"/m/model.{i}/" for i in (17, 20, 23)],
+}
+
+
+def cfg_tensors(cfg_text: str):
+    """quantization.cfg 里 quantize_parameters 下的张量名（按图的顺序）。"""
+    body = cfg_text.split("quantize_parameters:\n", 1)[1]
+    return re.findall(r"^    (\S.*):\n", body, flags=re.M)
+
+
+def expand_layers(items, tensors):
+    """以 "/" 结尾的项是前缀（"/m/model.2/" 展开为 block 2 的全部张量，不会匹配 model.20），
+    "@name" 是 FP16_PRESETS 里的预设，其余必须是完整张量名。保持顺序、去重。"""
+    out = []
+    for it in items:
+        if it.startswith("@"):
+            hits = expand_layers(FP16_PRESETS[it[1:]], tensors)
+        elif it.endswith("/"):
+            hits = [t for t in tensors if t.startswith(it)]
+        else:
+            hits = [it] if it in tensors else []
+        if not hits:
+            raise ValueError(f"no tensor in quantization.cfg matches {it!r}")
+        out += [h for h in hits if h not in out]
+    return out
+
+
+def write_custom_cfg(src_text: str, fp16_layers, dst: Path):
+    """把 custom_quantize_layers 换成 fp16_layers（完整张量名），其余量化参数原样保留。"""
+    body = src_text.split("quantize_parameters:\n", 1)[1]
+    custom = "custom_quantize_layers:\n" + "".join(f"    {n}: float16\n" for n in fp16_layers)
+    Path(dst).write_text(custom + "quantize_parameters:\n" + body)
+
+
+def rknn_config(rknn, quantize: bool, quant_algo: str = "normal", quant_method: str = "channel"):
     kwargs = dict(target_platform=TARGET,
                   mean_values=[[0, 0, 0]], std_values=[[255, 255, 255]],
                   float_dtype="float16")
     if quantize:
         kwargs.update(quantized_dtype="w8a8", quantized_algorithm=quant_algo,
-                      quantized_method="channel")
+                      quantized_method=quant_method)
     _check("config", rknn.config(**kwargs))
 
 
@@ -211,14 +264,16 @@ def build_fp16(cut: Path, verbose=False):
     return rknn
 
 
-def hybrid_step1(cut: Path, dataset: Path, work: Path, fp16_layers, quant_algo="normal"):
-    """生成 <work>/0526_heads.{model,data,quantization.cfg}，并把 3 个检测头卷积改为 FP16。"""
+def hybrid_step1(cut: Path, dataset: Path, work: Path, fp16_layers, quant_algo="normal",
+                 quant_method="channel"):
+    """生成 <work>/0526_heads.{model,data,quantization.cfg}，并把 fp16_layers（可含前缀/预设，
+    见 expand_layers）改为 FP16。返回 (cfg 路径, 展开后的完整张量名列表)。"""
     from rknn.api import RKNN
 
     rknn = RKNN(verbose=False)
     cwd = os.getcwd()
     try:
-        rknn_config(rknn, quantize=True, quant_algo=quant_algo)
+        rknn_config(rknn, quantize=True, quant_algo=quant_algo, quant_method=quant_method)
         _check("load_onnx", rknn.load_onnx(model=str(cut)))
         os.chdir(work)  # step1 把中间文件写到当前目录
         _check("hybrid_step1", rknn.hybrid_quantization_step1(
@@ -231,12 +286,9 @@ def hybrid_step1(cut: Path, dataset: Path, work: Path, fp16_layers, quant_algo="
     head = "custom_quantize_layers: {}\n"
     if not text.startswith(head):
         raise RuntimeError(f"unexpected cfg header in {cfg}")
-    missing = [n for n in fp16_layers if f"    {n}:\n" not in text]
-    if missing:
-        raise RuntimeError(f"layers not found in {cfg}: {missing}")
-    custom = "custom_quantize_layers:\n" + "".join(f"    {n}: float16\n" for n in fp16_layers)
-    cfg.write_text(custom + text[len(head):])
-    return cfg
+    layers = expand_layers(fp16_layers, cfg_tensors(text))
+    write_custom_cfg(text, layers, cfg)
+    return cfg, layers
 
 
 def build_hybrid(work: Path, verbose=False):
@@ -287,11 +339,17 @@ def main():
     ap.add_argument("--video", type=Path, required=True, help="校准用视频（ne_vision/test/video/test.mp4）")
     ap.add_argument("--work-dir", type=Path, default=Path("out"))
     ap.add_argument("--mode", choices=["fp16", "hybrid", "both"], default="both")
-    ap.add_argument("--calib-count", type=int, default=100)
+    ap.add_argument("--calib-count", type=int, default=100,
+                    help="校准帧数，从视频里均匀抽取（test.mp4 约 1000 帧）")
     ap.add_argument("--quant-algo", choices=["normal", "kl_divergence", "mmse"], default="normal",
                     help="hybrid 模式的量化算法（mmse 最慢但通常更准）")
+    ap.add_argument("--quant-method", choices=["channel", "layer"], default="channel",
+                    help="hybrid 模式的权重量化粒度")
     ap.add_argument("--fp16-neck", action="store_true",
-                    help="hybrid 模式下检测头的输入层（neck 输出）也保持 FP16")
+                    help="hybrid 模式下检测头的输入层（neck 输出）也保持 FP16（等同 --fp16-layers @neck）")
+    ap.add_argument("--fp16-layers", nargs="*", default=[],
+                    help="hybrid 模式下额外保持 FP16 的张量：完整张量名、以 / 结尾的前缀"
+                         "（如 /m/model.17/cv3/ 或整个 block /m/model.2/）、或 @预设名")
     ap.add_argument("--verbose", action="store_true", help="打印 RKNN 构建日志（可看每层数据类型）")
     args = ap.parse_args()
 
@@ -317,14 +375,18 @@ def main():
 
     if args.mode in ("hybrid", "both"):
         dataset = build_dataset(args.video.resolve(), work, args.calib_count)
-        fp16_layers = C.HEAD_OUTPUT_NAMES + (NECK_OUTPUT_NAMES if args.fp16_neck else [])
-        hybrid_step1(cut, dataset, work, fp16_layers, args.quant_algo)
+        fp16_req = (C.HEAD_OUTPUT_NAMES + (["@neck"] if args.fp16_neck else [])
+                    + list(args.fp16_layers))
+        _, fp16_layers = hybrid_step1(cut, dataset, work, fp16_req, args.quant_algo,
+                                      args.quant_method)
         rknn = build_hybrid(work, args.verbose)
         try:
             export(rknn, work / "0526_hybrid.rknn",
                    dict(base_manifest, mode="hybrid", do_quantization=True,
-                        quantized_dtype="w8a8", quantized_method="channel",
-                        quantized_algorithm=args.quant_algo, float16_layers=fp16_layers))
+                        calib_frames_used=len(dataset.read_text().split()),
+                        quantized_dtype="w8a8", quantized_method=args.quant_method,
+                        quantized_algorithm=args.quant_algo, float16_layers_args=fp16_req,
+                        float16_layers=fp16_layers))
         finally:
             rknn.release()
 

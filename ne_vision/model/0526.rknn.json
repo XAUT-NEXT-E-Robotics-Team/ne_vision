@@ -1,0 +1,174 @@
+{
+  "onnx_opset": 11,
+  "heads": [
+    {
+      "name": "/m/model.24/m.0/Conv_output_0",
+      "stride": 8,
+      "anchors": [
+        10,
+        13,
+        16,
+        30,
+        33,
+        23
+      ]
+    },
+    {
+      "name": "/m/model.24/m.1/Conv_output_0",
+      "stride": 16,
+      "anchors": [
+        30,
+        61,
+        62,
+        45,
+        59,
+        119
+      ]
+    },
+    {
+      "name": "/m/model.24/m.2/Conv_output_0",
+      "stride": 32,
+      "anchors": [
+        116,
+        90,
+        156,
+        198,
+        373,
+        326
+      ]
+    }
+  ],
+  "cut_decode_max_abs_diff": 0.0,
+  "source_onnx": "0526.onnx",
+  "source_sha256": "b53470b42a5778aca8f3382ebe3c623482599cbf8ebad2e9a0dcc0c7f42c9255",
+  "calib_frames": 100,
+  "calib_video": "test.mp4",
+  "calib_frames_used": 94,
+  "target_platform": "rk3576",
+  "toolkit_version": "2.3.0",
+  "input": {
+    "name": "images",
+    "runtime": "uint8 RGB NHWC 1x640x640x3, letterbox pad 128",
+    "mean": [
+      0,
+      0,
+      0
+    ],
+    "std": [
+      255,
+      255,
+      255
+    ]
+  },
+  "outputs": [
+    {
+      "name": "/m/model.24/m.0/Conv_output_0",
+      "shape": [
+        1,
+        66,
+        80,
+        80
+      ],
+      "stride": 8
+    },
+    {
+      "name": "/m/model.24/m.1/Conv_output_0",
+      "shape": [
+        1,
+        66,
+        40,
+        40
+      ],
+      "stride": 16
+    },
+    {
+      "name": "/m/model.24/m.2/Conv_output_0",
+      "shape": [
+        1,
+        66,
+        20,
+        20
+      ],
+      "stride": 32
+    }
+  ],
+  "board_verified": true,
+  "mode": "hybrid",
+  "do_quantization": true,
+  "quantized_dtype": "w8a8",
+  "quantized_method": "channel",
+  "quantized_algorithm": "normal",
+  "float16_layers_args": [
+    "/m/model.24/m.0/Conv_output_0",
+    "/m/model.24/m.1/Conv_output_0",
+    "/m/model.24/m.2/Conv_output_0",
+    "/m/model.17/",
+    "/m/model.20/",
+    "/m/model.23/"
+  ],
+  "float16_layers": [
+    "/m/model.24/m.0/Conv_output_0",
+    "/m/model.24/m.1/Conv_output_0",
+    "/m/model.24/m.2/Conv_output_0",
+    "/m/model.17/cv1/conv/Conv_output_0",
+    "/m/model.17/cv1/act/Mul_output_0",
+    "/m/model.17/m/m.0/cv1/conv/Conv_output_0",
+    "/m/model.17/m/m.0/cv1/act/Mul_output_0",
+    "/m/model.17/m/m.0/cv2/conv/Conv_output_0",
+    "/m/model.17/m/m.0/cv2/act/Mul_output_0",
+    "/m/model.17/cv2/conv/Conv_output_0",
+    "/m/model.17/cv2/act/Mul_output_0",
+    "/m/model.17/Concat_output_0",
+    "/m/model.17/cv3/conv/Conv_output_0",
+    "/m/model.17/cv3/act/Mul_output_0",
+    "/m/model.20/cv1/conv/Conv_output_0",
+    "/m/model.20/cv1/act/Mul_output_0",
+    "/m/model.20/m/m.0/cv1/conv/Conv_output_0",
+    "/m/model.20/m/m.0/cv1/act/Mul_output_0",
+    "/m/model.20/m/m.0/cv2/conv/Conv_output_0",
+    "/m/model.20/m/m.0/cv2/act/Mul_output_0",
+    "/m/model.20/cv2/conv/Conv_output_0",
+    "/m/model.20/cv2/act/Mul_output_0",
+    "/m/model.20/Concat_output_0",
+    "/m/model.20/cv3/conv/Conv_output_0",
+    "/m/model.20/cv3/act/Mul_output_0",
+    "/m/model.23/cv1/conv/Conv_output_0",
+    "/m/model.23/cv1/act/Mul_output_0",
+    "/m/model.23/m/m.0/cv1/conv/Conv_output_0",
+    "/m/model.23/m/m.0/cv1/act/Mul_output_0",
+    "/m/model.23/m/m.0/cv2/conv/Conv_output_0",
+    "/m/model.23/m/m.0/cv2/act/Mul_output_0",
+    "/m/model.23/cv2/conv/Conv_output_0",
+    "/m/model.23/cv2/act/Mul_output_0",
+    "/m/model.23/Concat_output_0",
+    "/m/model.23/cv3/conv/Conv_output_0",
+    "/m/model.23/cv3/act/Mul_output_0"
+  ],
+  "rknn": "0526.rknn",
+  "rknn_sha256": "5a9ef120db277a1767c57e8e792672ec3dc9cd4028d27981a19d9bf9f90a5961",
+  "rknn_bytes": 5297432,
+  "board_check": {
+    "date": "2026-11-21",
+    "board": "ROCK 4D RK3576, librknnrt 2.3.0, NPU 950 MHz",
+    "head_corner_px_640_vs_onnxruntime_fp32": {
+      "mean": 0.2233,
+      "p95": 0.4753,
+      "max": 0.7896,
+      "n": 2628,
+      "frames": 60
+    },
+    "simulator_head_corner_px_640": {
+      "mean": 0.1535,
+      "p95": 0.3225,
+      "max": 0.6097
+    },
+    "rknn_run_ms": {
+      "core0": 13.0,
+      "core0_1": 10.5
+    },
+    "detect_ms": {
+      "core0": 18.1,
+      "core0_1": 14.3
+    }
+  }
+}
