@@ -10,14 +10,11 @@
 混在同一个张量里，INT8/FP16 都会损失角点精度。
 
 需要 rknn-toolkit2 2.3.0（Linux），推荐在 rescue-rknn:2.3.0-arm64 镜像里运行。
-当前提交的 model/0526.rknn（混合量化，检测头前的 C3 block 保持 FP16）：
+当前提交的 model/0526.rknn（640x480 输入，给 4:3 的 1440x1080 相机用，没有补边；混合量化）：
   sudo docker run --rm -v $PWD:/work -w /work rescue-rknn:2.3.0-arm64 \
-      python -I tools/rknn/convert.py --onnx model/0526.onnx --video video/test.mp4 \
-      --work-dir out --mode both --calib-count 100 --fp16-layers @head_c3
-  然后把 out/0526_hybrid.rknn 复制为 model/0526.rknn。
-model/0526_480.rknn（640x480 输入，给 4:3 的 1440x1080 相机用，没有补边）：
-  ... convert.py --onnx model/0526.onnx --video video/test.mp4 --work-dir out480 --mode both \
-      --calib-count 100 --input-size 640x480 --crop-aspect 4:3 --fp16-layers @head_c3_lite
+      python -I tools/rknn/convert.py --onnx model/0526.onnx --video video/test.mp4 --work-dir out \
+      --mode both --calib-count 100 --input-size 640x480 --crop-aspect 4:3 --fp16-layers @head_c3_lite
+  然后把 out/0526_hybrid.rknn 复制为 model/0526.rknn，out/manifest 里的参数写进 model/0526.rknn.json。
 """
 from __future__ import annotations
 
@@ -212,7 +209,7 @@ def calib_indices(n_frames: int, count: int, offset: int = 0):
 
 
 def eval_indices(n_frames: int, count: int = 60):
-    """eval.py / quant_search.py 的评估帧：均匀抽帧，偏移半个步长。"""
+    """eval.py 的评估帧：均匀抽帧，偏移半个步长。"""
     step = max(1, n_frames // count)
     return calib_indices(n_frames, count, offset=step // 2)
 
@@ -247,11 +244,11 @@ def build_dataset(video: Path, work: Path, count: int, size=(C.INPUT_SIZE, C.INP
 NECK_OUTPUT_NAMES = [f"/m/model.{i}/cv3/act/Mul_output_0" for i in (17, 20, 23)]
 
 
-# 推荐的混合量化 FP16 层（tools/rknn/quant_search.py 搜出来的，见 backends/READEME.md）
+# 混合量化 FP16 层预设（在仿真器上逐个比较 FP16 层组合得出，结论见 backends/READEME.md）
 # head_c3：3 个检测头前面的 C3 block（model.17/20/23）整块 FP16。角点误差几乎全部来自这里
 #          （单独把 model.17 改 FP16，stride 8 头误差 0.58 -> 0.15 px），整块改比只改部分层还快
 #          （block 内不再来回转换 INT8/FP16），板子上与全 INT8 主干同速。
-# head_c3_lite：640x480 版用。model.17（stride 8，80x60，最贵）只把 Concat + cv3 留 FP16，
+# head_c3_lite：当前模型（640x480）用。model.17（stride 8，80x60，最贵）只把 Concat + cv3 留 FP16，
 #          model.20/23 整块 FP16。板上双核 rknn_run 比 head_c3 快约 0.2 ms，精度略差（见 README）。
 FP16_PRESETS = {
     "neck": NECK_OUTPUT_NAMES,

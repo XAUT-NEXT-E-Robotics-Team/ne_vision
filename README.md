@@ -72,7 +72,8 @@ To extend the menu, add choices or steps and their CMake variable mappings to `S
 - `_trt`：选择 `ne_detector_adl_trt`，面向 NVIDIA 平台；目前仍为接口骨架，暂未配置 TensorRT/CUDA 依赖。
 - `_ov`：选择 `ne_detector_adl_ov`，需要 OpenVINO Runtime 和模型文件。
 - `_rknn`：选择 `ne_detector_adl_rknn`，面向 RK3576 NPU；需要 rknpu2 运行时（`librknnrt.so`、`rknn_api.h`，
-  版本与转换工具一致，目前为 2.3.0），由 `RKNN_API_ROOT` 指定（预设为 `/usr`），模型为 `0526.rknn`。
+  版本与转换工具一致，目前为 2.3.0），由 `RKNN_API_ROOT` 指定（预设为 `/usr`），模型为 `0526.rknn`
+  （640x480 输入、混合量化，板上双核约 11 ms/帧）。部署前请锁频，见 `ne_vision/backends/READEME.md`。
 - `_default`：选择 `ne_detector_default`，不执行检测，适用于不安装推理引擎时的临时编译。
 
 `default` 仍需要项目公共依赖；各适配器和驱动所需的依赖也需安装。

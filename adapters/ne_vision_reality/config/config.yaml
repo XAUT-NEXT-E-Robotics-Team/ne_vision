@@ -7,11 +7,11 @@ auto_aim:
   detector:
     adl:
       model_path: "<SHARE_DIR>/ne_vision/model/0526"
-      # 仅 RKNN 后端（RK3576 板上实测见 ne_vision/backends/READEME.md）
-      # rknn:
-      #   core_mask: auto         # NPU 核：auto（默认，只用一个核）/ 0 / 1 / 0_1（双核，最快）/ all
-      #   preprocess: opencv      # opencv（默认）/ rga：RGA 硬件预处理，CPU 占用低但更慢，角点有约 0.4 px 偏差
-      #   zero_copy_output: true  # 零拷贝原生 fp16 输出（默认，省约 1.7 ms）；false 用 rknn_outputs_get
+      # 仅 RKNN 后端使用，其他后端忽略（RK3576 板上实测见 ne_vision/backends/READEME.md）
+      rknn:
+        core_mask: "0_1"        # NPU 核：auto（只用一个核）/ 0 / 1 / 0_1（双核，最快）/ all
+        preprocess: opencv      # opencv / rga：RGA 硬件预处理，CPU 占用低但更慢，角点有约 0.4 px 偏差
+        zero_copy_output: true  # 零拷贝原生 fp16 输出（省约 1.7 ms）；false 用 rknn_outputs_get
 
   # tracker 2d
   tracker_2d:

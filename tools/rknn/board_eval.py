@@ -18,7 +18,7 @@
 3. （非 640x640）拿回 outdir/<模型名>.npz，用同一份 eval_inputs.npz 里的原始帧做参考
    （不同机器的视频解码结果可能差几个灰度，所以不要重新解码视频）：
      python -I tools/rknn/eval.py --onnx model/0526.onnx --inputs out/eval_inputs.npz \\
-         --work-dir out --modes --board-outputs outdir/0526_480.npz
+         --work-dir out --modes --board-outputs outdir/0526.npz
 """
 from __future__ import annotations
 
