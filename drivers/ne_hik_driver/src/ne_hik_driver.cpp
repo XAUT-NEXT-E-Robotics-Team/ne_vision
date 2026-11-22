@@ -401,11 +401,15 @@ void NeHikDriver::onFrame(void* frame_out)//包装与翻译图像
   case PixelType_Gvsp_BayerGB8:
   case PixelType_Gvsp_BayerGR8:
   {
-    cv::Mat   raw(h, w, CV_8UC1, frame->pBufAddr);
-    const int code = info->enPixelType == PixelType_Gvsp_BayerRG8 ? cv::COLOR_BayerRG2BGR
-                   : info->enPixelType == PixelType_Gvsp_BayerBG8 ? cv::COLOR_BayerBG2BGR
-                   : info->enPixelType == PixelType_Gvsp_BayerGB8 ? cv::COLOR_BayerGB2BGR
-                                                                   : cv::COLOR_BayerGR2BGR;
+    cv::Mat raw(h, w, CV_8UC1, frame->pBufAddr);
+    // 海康按左上角 2x2 命名（BayerRG = RGGB），OpenCV 的 COLOR_BayerXX2BGR 按第二行
+    // 第二、三列命名，所以要交叉对应（OpenCV 4 的别名 COLOR_BayerRGGB2BGR ==
+    // COLOR_BayerBG2BGR）。MV-CA013-A0UC 实测：用 BayerRG2BGR 红蓝互换，
+    // 用 BayerBG2BGR 与相机 BGR8 输出一致。
+    const int code = info->enPixelType == PixelType_Gvsp_BayerRG8 ? cv::COLOR_BayerBG2BGR
+                   : info->enPixelType == PixelType_Gvsp_BayerBG8 ? cv::COLOR_BayerRG2BGR
+                   : info->enPixelType == PixelType_Gvsp_BayerGB8 ? cv::COLOR_BayerGR2BGR
+                                                                   : cv::COLOR_BayerGB2BGR;
     cv::cvtColor(raw, converted, code);
     frame_mat = converted;
     break;
