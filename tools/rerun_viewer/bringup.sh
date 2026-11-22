@@ -74,6 +74,7 @@ elif [[ -n "$AUTO_RENDERER" ]]; then
 fi
 
 # 0.37 使用位置参数加载 .rbl；仅加载蓝图时仍启动 SDK 接收服务。
+# 空数组用 ${arr[@]+...} 展开：macOS 自带 bash 3.2 在 set -u 下会把空数组视为未定义。
 exec "$RERUN_BIN" --memory-limit "$RERUN_MEMORY_LIMIT" \
   --server-memory-limit "$RERUN_SERVER_MEMORY_LIMIT" \
-  --port "$RERUN_PORT" "${RENDERER_ARGS[@]}" "$RBL_FILE" "$@"
+  --port "$RERUN_PORT" ${RENDERER_ARGS[@]+"${RENDERER_ARGS[@]}"} "$RBL_FILE" "$@"
