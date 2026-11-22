@@ -37,6 +37,7 @@
 
 #include <chrono>
 #include <memory>
+#include <variant>
 
 #include "ne_vision/utils/ne_channel.hpp"
 
