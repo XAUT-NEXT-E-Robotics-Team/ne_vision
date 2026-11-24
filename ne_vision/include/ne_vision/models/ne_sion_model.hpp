@@ -49,13 +49,14 @@
 
 #include <array>
 #include <chrono>
-#include <vector>
 
 #include "Eigen/Dense"
 #include "ne_vision/interfaces/ne_armors_3d.hpp"
 #include "ne_vision/interfaces/ne_imu_data.hpp"
 #include "ne_vision/interfaces/types/ne_aim_predictor.hpp"
 #include "ne_vision/utils/ne_math.hpp"
+#include "ne_vision/utils/ne_log.hpp"
+#include "ne_vision/utils/ne_param.hpp"
 
 namespace ne_vision
 {
