@@ -82,7 +82,6 @@ void NeAutoAim::UpdateImu(const Eigen::Vector3d&    acc,
   msg.receive_stamp +=
       std::chrono::duration_cast<std::chrono::steady_clock::duration>(
           std::chrono::duration<double>(imu_later_time_));
-  // msg.acc = acc;
   // TODO: 目前先屏蔽加速度
   msg.acc = Eigen::Vector3d(0, 0, 0);
   // msg.acc = acc;
@@ -299,7 +298,7 @@ void NeAutoAim::setupTasks()
   tasks_.ne_planner_uPtr_ =
       std::make_unique<NeTask>(task_objs_.ne_planner_sPtr_->GetName(),
                                NeTaskType_e::WAIT_FOR_INTERVAL,
-                               10ms,
+                               2ms,
                                task_objs_.ne_planner_sPtr_.get(),
                                &NePlanner::Plan);
 
@@ -307,7 +306,7 @@ void NeAutoAim::setupTasks()
   tasks_.rerun_debug_uPtr_ =
       std::make_unique<NeTask>(task_objs_.rerun_debug_sPtr_->GetName(),
                                NeTaskType_e::WAIT_FOR_INTERVAL,
-                               50ms,
+                               20ms,
                                task_objs_.rerun_debug_sPtr_.get(),
                                &NeRerunDebug::DebugTask);
 

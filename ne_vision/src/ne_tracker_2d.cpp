@@ -449,6 +449,8 @@ void NeTracker2D::lmOptimize()
   constexpr double kEpsilon = 1e-6;
   constexpr double kVarr = 0.008;
   constexpr double kVarp = 0.008;
+  // constexpr double kVarr = 0.000001;
+  // constexpr double kVarp = 0.000001;
   constexpr double kTargetRoll = 0.0;
 
   // 提取畸变参数
@@ -711,6 +713,7 @@ void NeTracker2D::lmOptimize()
                           Eigen::AngleAxisd(x(3), Eigen::Vector3d::UnitX());
     // nv_rec_g().log("tracker_2d_yaw_after_lm_optimize", rerun::Scalars(x(5)));
 
+    // 原 LM 海森矩阵协方差实现，保留供对照和恢复。
     // 计算当前最优的 J 和 r
     eval_residual_and_jac(x, r, J);
 
@@ -733,6 +736,39 @@ void NeTracker2D::lmOptimize()
     }
 
     each.imu_to_armor.cov = Cov_4x4;
+
+    // 临时噪声模型：测距方差正比于距离的四次方。
+    // 来源：https://github.com/julyfun/rm.cv.fans/blob/main/docs/auto_aim/pnp.md
+    // 文档仅规定距离幂次；以下系数、横向噪声及 yaw 噪声是本地试验设定。
+    // 用 u = f*h/p 估算系数，假设灯条两端像素误差独立，Var(p)=2*var_p。
+    // 这里用灯条真实高度近似投影高度，未补偿倾斜和离轴效应。
+    // const double armor_height = std::max((P_a_s[0] - P_a_s[1]).norm(), 1e-6);
+    // const double focal_height = std::max(std::abs(fy) * armor_height, 1e-6);
+    // const double focal_min = std::max(std::min(std::abs(fx), std::abs(fy)),
+    // 1e-6);
+
+    // // 观测位置位于 IMU 坐标系，视线从相机光心出发，需扣除相机平移。
+    // const Eigen::Vector3d camera_origin = imu_data_.quat *
+    // gimbal_to_camera_.t; const Eigen::Vector3d sightline =
+    // each.imu_to_armor.t - camera_origin; const double distance =
+    // std::max(sightline.norm(), 1e-6); Eigen::Vector3d direction =
+    // Eigen::Vector3d::UnitX(); if (sightline.norm() > 1e-6)
+    //   direction = sightline / distance;
+
+    // const double distance2 = distance * distance;
+    // const double range_variance =
+    //     2.0 * var_p * distance2 * distance2 / (focal_height * focal_height);
+    // const double transverse_variance = var_p * distance2 / (focal_min *
+    // focal_min); const Eigen::Matrix3d radial = direction *
+    // direction.transpose();
+
+    // each.imu_to_armor.cov.setZero();
+    // each.imu_to_armor.cov.block<3, 3>(0, 0) =
+    //     range_variance * radial +
+    //     transverse_variance * (Eigen::Matrix3d::Identity() - radial);
+    // // 临时 yaw 标准差 10 度，独立于位置；此值需通过实测调节。
+    // const double yaw_stddev = math::DegToRad(10.0);
+    // each.imu_to_armor.cov(3, 3) = yaw_stddev * yaw_stddev;
 
     // TODO: 保护内容
   }

@@ -138,10 +138,33 @@ void NeSionAimPredictor::Predict(double                         dt,
 
   NeSionModel::predictState(dt, state_, a, x_pred);
 
-  // 2. 获取当前云台YAW朝向
-  double gimbal_yaw = math::QuaternionToYaw(imu_data.quat);
+  // 原按云台朝向选板的逻辑，暂时保留供对照。
+  // // 2. 获取当前云台YAW朝向
+  // double gimbal_yaw = math::QuaternionToYaw(imu_data.quat);
+  //
+  // // 3. 计算四个装甲板位置，并取与云台朝向最小的那个
+  // double min_yaw_diff = std::numeric_limits<double>::max();
+  // for (int i = 0; i < 4; ++i)
+  // {
+  //   Eigen::Vector4d armor_pos;
+  //   Eigen::Vector3d armor_vel;
+  //   NeSionModel::h(i, x_pred, armor_pos, armor_vel);
+  //   double armor_yaw = armor_pos(3);
+  //   double yaw_diff = std::abs(math::WrapToPi(armor_yaw - gimbal_yaw + M_PI));
+  //   if (yaw_diff < min_yaw_diff)
+  //   {
+  //     min_yaw_diff = yaw_diff;
+  //     target_position = armor_pos.head<3>();
+  //     target_yaw = atan2(target_position.y(), target_position.x());
+  //     target_velocity = armor_vel;
+  //   }
+  // }
 
-  // 3. 计算四个装甲板位置，并取与云台朝向最小的那个
+  // 2. 使用预测时刻车中心指向原点的方向，不依赖当前云台朝向。
+  const double center_to_origin_yaw =
+      std::atan2(-x_pred.p.y(), -x_pred.p.x());
+
+  // 3. 选择外法线与车中心指向原点方向夹角最小的装甲板。
   double min_yaw_diff = std::numeric_limits<double>::max();
   for (int i = 0; i < 4; ++i)
   {
@@ -149,7 +172,7 @@ void NeSionAimPredictor::Predict(double                         dt,
     Eigen::Vector3d armor_vel;
     NeSionModel::h(i, x_pred, armor_pos, armor_vel);
     double armor_yaw = armor_pos(3);
-    double yaw_diff = std::abs(math::WrapToPi(armor_yaw - gimbal_yaw + M_PI));
+    double yaw_diff = std::abs(math::WrapToPi(armor_yaw - center_to_origin_yaw));
     if (yaw_diff < min_yaw_diff)
     {
       min_yaw_diff = yaw_diff;
@@ -230,6 +253,7 @@ void NeSionModel::initializeModel(const interfaces::NeArmors3D_t& init_armors,
   models.at(0).var_a_base = models.at(0).current_var_a;
   models.at(0).current_var_beta =
       std::sqrt(params_.var_beta_min * params_.var_beta_max);
+  models.at(0).var_beta_base = models.at(0).current_var_beta;
   models.at(0).divergence_count = 0;
   models.at(0).last_nis = 0;
   models.at(0).last_dis = 0;
@@ -715,6 +739,8 @@ bool NeSionModel::matchID(const interfaces::NeArmors3D_t::Armor3D_t& armor,
       continue;
 
     double distance = compute_mahalanobis_distance(id, cost);
+    // NV_INFO("Armor candidate ID={}, Mahalanobis distance squared={}", id,
+    //         distance);
     // TODO: 这里加入阈值判断
     // if (distance >= 500)
     //   continue;
@@ -734,6 +760,8 @@ bool NeSionModel::matchID(const interfaces::NeArmors3D_t::Armor3D_t& armor,
   cost = best_cost;
   matched_id = best_id;
   nis = min_mahalanobis_distance;
+  // NV_INFO("Matched armor ID={}, Mahalanobis distance squared={}", matched_id,
+  //         nis);
 
   return true;
 }

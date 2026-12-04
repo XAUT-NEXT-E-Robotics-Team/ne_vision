@@ -2,6 +2,7 @@
 #define NE_INFER_H
 
 #include <cstdint>
+#include <cstddef>
 #include <string>
 #include <vector>
 
@@ -70,15 +71,16 @@ public:
 
 private:
   TRTLogger          ne_logger;
-  nvinfer1::IRuntime*          run_time;
-  nvinfer1::ICudaEngine*       engine;
-  nvinfer1::IExecutionContext* context;
-  void*              buffer[2];
+  nvinfer1::IRuntime*          run_time = nullptr;
+  nvinfer1::ICudaEngine*       engine = nullptr;
+  nvinfer1::IExecutionContext* context = nullptr;
+  void*              buffer[2] = {nullptr, nullptr};
   nvinfer1::Dims      input_dim;
   nvinfer1::Dims      output_dim;
   uint8_t*           image_host = nullptr;
   uint8_t*           image_device = nullptr;
-  float*             output;
+  size_t             image_capacity_bytes_ = 0;
+  float*             output = nullptr;
   int                inter_frame_compensation = 0;
   bool               _is_inited = false;
   int                inputIndex = -1;
@@ -87,6 +89,7 @@ private:
   bool               input_is_half_ = false;
 
 private:
+  bool ensureImageCapacity(size_t bytes);
   // void nms(std::vector<Object> &input_boxes, float &nms_threshold);
   void   postprocess(std::vector<std::vector<Object>>& batch_res,
                      std::vector<cv::Mat>&             frames,

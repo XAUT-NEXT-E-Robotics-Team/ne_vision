@@ -9,7 +9,7 @@ hardware:
     width: 1440 # 像素，0 表示保持相机默认值
     height: 1080 # 像素，0 表示保持相机默认值
     exposure_us: 8000.0 # 曝光时间，微秒
-    gain_db: 16.0 # 增益，dB
+    gain_db: 10.0 # 增益，dB
     watchdog_ms: 500 # 掉线判定时间，毫秒
     retry_interval_ms: 500 # 打开或重连失败后的重试间隔，毫秒
     image_orientation: ROTATE_180 # NORMAL 正装，ROTATE_180 倒装

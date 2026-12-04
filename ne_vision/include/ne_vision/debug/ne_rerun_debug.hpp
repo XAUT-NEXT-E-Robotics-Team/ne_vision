@@ -65,6 +65,7 @@ private:
   }
 
   std::optional<Stamp> last_frame_stamp_;
+  std::optional<Stamp> last_imu_stamp_;
   std::optional<Stamp> last_armor2d_stamp_;
   std::optional<Stamp> last_armor3d_stamp_;
   std::optional<Stamp> last_aim_state_stamp_;

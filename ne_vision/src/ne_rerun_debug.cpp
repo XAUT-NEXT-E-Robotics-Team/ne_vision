@@ -36,6 +36,7 @@
 #include <vector>
 #include <iomanip>
 #include <locale>
+#include <limits>
 #include <map>
 #include <sstream>
 
@@ -118,6 +119,21 @@ void NeRerunDebug::DebugTask()
 
     NV_RERUN_REC.LogCvMat(name_ + NVD_CAMERA_FRAME_P, msg.frame, jpeg_quality_, msg.cap_stamp);
     last_frame_stamp_ = msg.cap_stamp;
+  }
+
+  // 记录 IMU 欧拉角，沿用规划器的转换约定和弧度单位。
+  interfaces::NeImuData_t imu_angles;
+  if (NV_CHANNELS.imu_data_sPtr()->Receive(imu_angles) &&
+      IsNewStamp(imu_angles.receive_stamp, last_imu_stamp_))
+  {
+    const auto quat = imu_angles.quat.normalized();
+    NV_RERUN_REC.LogF64(name_ + NVD_IMU_YAW_P,
+                        math::QuaternionToYaw(quat),
+                        imu_angles.receive_stamp);
+    NV_RERUN_REC.LogF64(name_ + NVD_IMU_PITCH_P,
+                        math::QuaternionToPitch(quat),
+                        imu_angles.receive_stamp);
+    last_imu_stamp_ = imu_angles.receive_stamp;
   }
 
   // 画识别器标注
@@ -203,7 +219,8 @@ void NeRerunDebug::DebugTask()
   // 画3D tracker结果（3D，IMU系）
   // 这里不用维护TF，由上面那个维护
   interfaces::NeAimState_t aim_state;
-  if (NV_CHANNELS.aim_state_sPtr()->Receive(aim_state) &&
+  const bool has_aim_state = NV_CHANNELS.aim_state_sPtr()->Receive(aim_state);
+  if (has_aim_state &&
       IsNewStamp(aim_state.cap_stamp, last_aim_state_stamp_))
   {
     last_aim_state_stamp_ = aim_state.cap_stamp;
@@ -333,6 +350,32 @@ void NeRerunDebug::DebugTask()
     NV_RERUN_REC.LogF64(name_ + NVD_PLANNER_REF_PITCH_P,
                         gimbal_control_ref.pitch_ref,
                         gimbal_control_ref.control_stamp);
+
+    // 偏移量相对于 ref；yaw_ref 已由规划器展开，边界保留同一分支。
+    // 不单独 WrapToPi，否则跨零/±pi 时上下边界可能分居曲线两端。
+    // 无效参考的范围可能未初始化，用 NaN 标记该时刻无有效边界。
+    const double invalid_bound = std::numeric_limits<double>::quiet_NaN();
+    const auto& range = gimbal_control_ref.reachable_range;
+    NV_RERUN_REC.LogF64(name_ + NVD_PLANNER_FIRE_YAW_MIN_P,
+                        gimbal_control_ref.valid
+                            ? gimbal_control_ref.yaw_ref - range.yaw_right_offset
+                            : invalid_bound,
+                        gimbal_control_ref.control_stamp);
+    NV_RERUN_REC.LogF64(name_ + NVD_PLANNER_FIRE_YAW_MAX_P,
+                        gimbal_control_ref.valid
+                            ? gimbal_control_ref.yaw_ref + range.yaw_left_offset
+                            : invalid_bound,
+                        gimbal_control_ref.control_stamp);
+    NV_RERUN_REC.LogF64(name_ + NVD_PLANNER_FIRE_PITCH_MIN_P,
+                        gimbal_control_ref.valid
+                            ? gimbal_control_ref.pitch_ref - range.pitch_down_offset
+                            : invalid_bound,
+                        gimbal_control_ref.control_stamp);
+    NV_RERUN_REC.LogF64(name_ + NVD_PLANNER_FIRE_PITCH_MAX_P,
+                        gimbal_control_ref.valid
+                            ? gimbal_control_ref.pitch_ref + range.pitch_up_offset
+                            : invalid_bound,
+                        gimbal_control_ref.control_stamp);
     NV_RERUN_REC.LogF64(name_ + NVD_PLANNER_REF_YAW_V_P,
                         gimbal_control_ref.yaw_v_ref,
                         gimbal_control_ref.control_stamp);
@@ -393,6 +436,31 @@ void NeRerunDebug::DebugTask()
           profiles.emplace(name, profiler.GetResult());
         });
 
+    const bool has_target = has_aim_state && aim_state.has_target &&
+                            !aim_state.debug.all_armors.empty();
+    // 使用最近检测中同编号装甲板的实际颜色；无匹配或颜色冲突时不猜测。
+    const char* target_color = "—";
+    interfaces::NeArmors2D_t target_detections;
+    if (has_target && NV_CHANNELS.armor2d_sPtr()->Receive(target_detections))
+    {
+      char matched_color = 0;
+      for (const auto& armor : target_detections.armors)
+      {
+        if (armor.armor_id != aim_state.armor_id)
+          continue;
+        if (matched_color != 0 && matched_color != armor.armor_color)
+        {
+          matched_color = 'N';
+          break;
+        }
+        matched_color = armor.armor_color;
+      }
+      if (matched_color == 'R')
+        target_color = "Red";
+      else if (matched_color == 'B')
+        target_color = "Blue";
+    }
+
     std::ostringstream markdown;
     markdown << "### State\n\n"
              << "| Name | Value |\n"
@@ -400,8 +468,17 @@ void NeRerunDebug::DebugTask()
              << "| Color | " << color << " |\n"
              << "| Bullet speed (m/s) | "
              << number(robot_state.bullet_speed, 1) << " |\n"
-             << "| Target armor ID | "
-             << (has_control_ref ? gimbal_control_ref.armor_id : "NULL")
+             << "\n### Target\n\n"
+             << "| Name | Value |\n"
+             << "|:--|:--|\n"
+             << "| Armor ID | " << (has_target ? aim_state.armor_id : "NULL")
+             << " |\n"
+             << "| Color | " << target_color << " |\n"
+             << "| Angular velocity (rad/s) | "
+             << (has_target ? number(aim_state.debug.model_omega, 3) : "—")
+             << " |\n"
+             << "| Distance (m) | "
+             << (has_target ? number(aim_state.debug.model_dis, 3) : "—")
              << " |\n\n"
              << "### Gimbal\n\n"
              << "| Axis | Position (rad) | Velocity (rad/s) |\n"

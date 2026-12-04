@@ -124,8 +124,7 @@ bool NeCudaInfer::initModule(const std::string engine_or_plan_file,
   {
     this->ne_logger.log(nvinfer1::ILogger::Severity::kERROR,
                         "Uncorrect Input/Output tensor name");
-    delete context;
-    delete engine;
+    uninitmodel();
     return false;
   }
   const size_t input_element_size = input_is_half_ ? sizeof(uint16_t) : sizeof(float);
@@ -134,10 +133,7 @@ bool NeCudaInfer::initModule(const std::string engine_or_plan_file,
                        this->input_dim.d[3] * input_element_size));
   CHECK(cudaMalloc(&buffer[outputIndex],
                    batch_size * this->output_size * sizeof(float)));
-  CHECK(cudaMallocHost((void**)&this->image_host,
-                       MAX_IMAGE_INPUT_SIZE_THRESH * 3 * sizeof(float)));
-  CHECK(cudaMalloc((void**)&this->image_device,
-                   MAX_IMAGE_INPUT_SIZE_THRESH * 3 * sizeof(float)));
+  // 原图是 uint8 BGR；收到实际帧后再按需分配并复用图像缓冲区。
   this->output = (float*)malloc(batch_size * this->output_size * sizeof(float));
   this->_is_inited = true;
   return true;
@@ -147,12 +143,55 @@ void NeCudaInfer::uninitmodel()
 {
   this->_is_inited = false;
   delete this->context;
-  delete this->run_time;
   delete this->engine;
-  CHECK(cudaFree(image_device));
-  CHECK(cudaFreeHost(image_host));
-  CHECK(cudaFree(this->buffer[this->inputIndex]));
-  CHECK(cudaFree(this->buffer[this->outputIndex]));
+  delete this->run_time;
+  context = nullptr;
+  engine = nullptr;
+  run_time = nullptr;
+  if (image_device) cudaFree(image_device);
+  if (image_host) cudaFreeHost(image_host);
+  image_device = nullptr;
+  image_host = nullptr;
+  image_capacity_bytes_ = 0;
+  for (auto& ptr : buffer)
+  {
+    if (ptr) cudaFree(ptr);
+    ptr = nullptr;
+  }
+  std::free(output);
+  output = nullptr;
+}
+
+bool NeCudaInfer::ensureImageCapacity(size_t bytes)
+{
+  if (bytes <= image_capacity_bytes_)
+    return true;
+
+  // 上一轮推理已同步完成，扩容前释放旧缓冲区，避免双份内存峰值。
+  if (image_device) CHECK(cudaFree(image_device));
+  if (image_host) CHECK(cudaFreeHost(image_host));
+  image_device = nullptr;
+  image_host = nullptr;
+  image_capacity_bytes_ = 0;
+
+  auto status = cudaMallocHost(reinterpret_cast<void**>(&image_host), bytes);
+  const char* allocation = "cudaMallocHost";
+  if (status == cudaSuccess)
+  {
+    allocation = "cudaMalloc";
+    status = cudaMalloc(reinterpret_cast<void**>(&image_device), bytes);
+  }
+  if (status != cudaSuccess)
+  {
+    std::cerr << allocation << " for BGR image failed: requested " << bytes
+              << " bytes, " << cudaGetErrorString(status) << std::endl;
+    if (image_host) cudaFreeHost(image_host);
+    image_host = nullptr;
+    image_device = nullptr;
+    return false;
+  }
+  image_capacity_bytes_ = bytes;
+  return true;
 }
 std::vector<std::vector<Object>>
 NeCudaInfer::dointerfence(std::vector<cv::Mat>& frames,
@@ -169,6 +208,19 @@ NeCudaInfer::dointerfence(std::vector<cv::Mat>& frames,
     this->ne_logger.log(nvinfer1::ILogger::Severity::kWARNING, "Invalid frames size");
     return {};
   }
+  size_t max_image_bytes = 0;
+  for (const auto& img : frames)
+  {
+    if (img.empty() || img.type() != CV_8UC3)
+    {
+      this->ne_logger.log(nvinfer1::ILogger::Severity::kERROR,
+                          "Expected non-empty CV_8UC3 BGR image");
+      return {};
+    }
+    max_image_bytes = std::max(max_image_bytes, img.total() * img.elemSize());
+  }
+  if (!ensureImageCapacity(max_image_bytes))
+    return {};
   std::vector<std::vector<Object>> batch_res(frames.size());
   cudaStream_t                     stream = nullptr;
   CHECK(cudaStreamCreate(&stream));
@@ -179,9 +231,17 @@ NeCudaInfer::dointerfence(std::vector<cv::Mat>& frames,
     cv::Mat& img = frames[b];
     if (img.empty())
       continue;
-    size_t size_image = img.cols * img.rows * 3;
+    if (b > 0) CHECK(cudaStreamSynchronize(stream));
+    size_t size_image = img.total() * img.elemSize();
     size_t size_image_dst = this->input_dim.d[3] * this->input_dim.d[2] * 3;
-    memcpy(image_host, img.data, size_image);
+    if (img.isContinuous())
+      memcpy(image_host, img.data, size_image);
+    else
+    {
+      const size_t row_bytes = static_cast<size_t>(img.cols) * img.elemSize();
+      for (int row = 0; row < img.rows; ++row)
+        memcpy(image_host + row * row_bytes, img.ptr(row), row_bytes);
+    }
     CHECK(cudaMemcpyAsync(
         image_device, image_host, size_image, cudaMemcpyHostToDevice, stream));
     preprocess_kernel_img(image_device,

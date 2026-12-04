@@ -65,6 +65,11 @@
 
 // 数值信息
 
+// IMU 四元数对应的欧拉角，单位 rad
+#define NVD_IMU_NUMERIC_P NVD_NUMERIC_P + "/imu"
+#define NVD_IMU_YAW_P     NVD_IMU_NUMERIC_P + "/imu_yaw"
+#define NVD_IMU_PITCH_P   NVD_IMU_NUMERIC_P + "/imu_pitch"
+
 // 与tracker3D模型有关
 // 分别是：
 // 机器人yaw角
@@ -92,6 +97,11 @@
 #define NVD_PLANNER_REF_PITCH_V_P NVD_PLANNER_P + "/ref_pitch_v"
 #define NVD_PLANNER_REF_YAW_P     NVD_PLANNER_P + "/ref_yaw"
 #define NVD_PLANNER_REF_PITCH_P   NVD_PLANNER_P + "/ref_pitch"
+// 火控绝对角边界，与参考曲线使用相同的角度分支，单位 rad。
+#define NVD_PLANNER_FIRE_YAW_MIN_P   NVD_PLANNER_P + "/fire_yaw_min"
+#define NVD_PLANNER_FIRE_YAW_MAX_P   NVD_PLANNER_P + "/fire_yaw_max"
+#define NVD_PLANNER_FIRE_PITCH_MIN_P NVD_PLANNER_P + "/fire_pitch_min"
+#define NVD_PLANNER_FIRE_PITCH_MAX_P NVD_PLANNER_P + "/fire_pitch_max"
 
 // 调试信息
 #define NVD_DEBUG_P "/debug"
