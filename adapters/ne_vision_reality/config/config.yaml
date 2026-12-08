@@ -24,13 +24,13 @@ auto_aim:
       init_max_count_value: 10 # 多少帧后进行评估和选择
       init_alpha: 0.2 # 累积代价的低通滤波系数，越大越重视历史
       # ESIKF参数
-      var_a_min: 0.001
-      var_a_max: 50.0
+      var_a_min: 0.01
+      var_a_max: 100.0
       var_beta_min: 0.0001
       var_beta_max: 50.0
       q_scale_rate: 0.3 # 过程噪声缩放调节率，越小越平滑（低通滤波）
-      var_z: 0.00000000001
-      var_R: 0.00000000001
+      var_z: 0.0001
+      var_R: 0.00000001
       omega_dead_band: 0.3 # 低角速度死区，单位rad/s
       # 发散检测参数
       max_divergence_count: 5 # 连续多少帧发散就认为模型发散了
@@ -42,8 +42,8 @@ auto_aim:
   ne_planner:
     # 火控尺寸缩放倍率：1.0 不缩放，>1.0 放大，<1.0 缩小
     # 注意：装甲板高是按照灯条高定义的，因此你需要进行高放大
-    fire_control_scale_pitch: 1.5 # 装甲板高度倍率
-    fire_control_scale_yaw: 1.0 # 装甲板宽度倍率
+    fire_control_scale_pitch: 1.2 # 装甲板高度倍率
+    fire_control_scale_yaw: 0.8 # 装甲板宽度倍率
     isla:
       waypoint_num: 10 # 路点数，必须大于等于 2
       waypoint_T: 0.02 # 路点间隔，单位秒，必须大于 0
@@ -56,14 +56,14 @@ auto_aim:
     # 规划器预测的额外预测时间，即从最新IMU数据开始后需要后推的时间
     # 改时间主要包含 1. 后续算法延迟 2. 通讯延迟 3. 电控响应延迟 4. 拨弹丸延迟
     # 规划器期望的是，在弹丸出射的那一刻时，云台的位姿态。因为飞行已经被考虑
-    additional_predict_time: 0.0
+    additional_predict_time: 0.02
 
 # rerun可视化调试相关
 rerun_debug:
   jpeg_quality: 20 # Rerun 图像日志的 JPEG 质量，范围 0～100
-  enable: false
+  enable: true
   type: "online" # 可选：online or file
-  path: "rerun+http://192.168.1.118:9876/proxy" # online模式下的rerun server地址，file模式下的rerun文件路径
+  path: "rerun+http://192.168.1.130:9876/proxy" # online模式下的rerun server地址，file模式下的rerun文件路径
   name: "nv" # rerun可视化调试的根节点名称
 
 hardware:
@@ -87,8 +87,8 @@ hardware:
       # 云台到相机的变换
       r: # 旋转角度（度）(RPY)
         r: 0.0
-        p: -0.8
-        y: -0.0
+        p: -0.2
+        y: -0.1
       t: # 平移向量（米）
         x: 0.14
         y: 0.05
