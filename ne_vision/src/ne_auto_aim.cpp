@@ -69,7 +69,8 @@ void NeAutoAim::UpdateFrame(const cv::Mat& frame, std::string camera_name)
 
 void NeAutoAim::UpdateImu(const Eigen::Vector3d&    acc,
                           const Eigen::Vector3d&    gyro,
-                          const Eigen::Quaterniond& quat)
+                          const Eigen::Quaterniond& quat,
+                          double                    big_to_small_yaw)
 {
   if (!is_running_.load(std::memory_order_acquire))
   {
@@ -87,6 +88,11 @@ void NeAutoAim::UpdateImu(const Eigen::Vector3d&    acc,
   // msg.acc = acc;
   msg.gyro = gyro;
   msg.quat = quat;
+  msg.big_to_small.t() <<
+      NV_PARAM["hardware"]["big_to_small"]["t"]["x"].as<double>(0.0),
+      NV_PARAM["hardware"]["big_to_small"]["t"]["y"].as<double>(0.0), 0.0;
+  msg.big_to_small.q() = Eigen::AngleAxisd(
+      big_to_small_yaw, Eigen::Vector3d::UnitZ());
   NV_CHANNELS.imu_data_sPtr()->Transmit(msg, msg.receive_stamp);
 
   // 激活事件，该事件用于触发2D tracker任务
@@ -129,7 +135,7 @@ void NeAutoAim::SetGimbalCallback(GimbalCallback_t cb)
 
 /* === 生命周期 === */
 
-void NeAutoAim::Start(std::string config_file_path)
+void NeAutoAim::Start(const YAML::Node& config)
 {
   std::lock_guard lock(startup_mtx_);
 
@@ -139,11 +145,11 @@ void NeAutoAim::Start(std::string config_file_path)
     return;
   }
 
-  NV_INFO("Starting NeAutoAim with config: {}", config_file_path);
+  NV_INFO("Starting NeAutoAim");
 
-  if (!NeParam::Instance().LoadFromFile(config_file_path))
+  if (!NeParam::Instance().LoadFromNode(config))
   {
-    NV_ERROR("Aborting: failed to load config: {}", config_file_path);
+    NV_ERROR("Aborting: invalid configuration");
     return;
   }
 

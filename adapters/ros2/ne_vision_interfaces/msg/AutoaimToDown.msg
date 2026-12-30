@@ -1,0 +1,15 @@
+std_msgs/Header header
+uint8 STATE_STOP=0
+uint8 STATE_ERROR=1
+uint8 STATE_WARNING=2
+uint8 STATE_IDLE=3
+uint8 STATE_AIMING=4
+uint8 state
+float32 yaw
+float32 pitch
+float32 yaw_v
+float32 pitch_v
+float32 yaw_left_offset
+float32 yaw_right_offset
+float32 pitch_up_offset
+float32 pitch_down_offset

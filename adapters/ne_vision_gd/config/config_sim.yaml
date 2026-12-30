@@ -66,6 +66,10 @@ rerun_debug:
   name: "nv" # rerun可视化调试的根节点名称
 
 hardware:
+  big_to_small:
+    t: # 小 YAW 原点在大 YAW 坐标系下的位置（米）
+      x: 0.0
+      y: 0.0
   camera:
     camera_matrix:
       # 相机内参

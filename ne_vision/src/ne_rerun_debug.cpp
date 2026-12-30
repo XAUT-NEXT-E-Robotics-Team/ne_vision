@@ -166,7 +166,7 @@ void NeRerunDebug::DebugTask()
     NV_RERUN_REC.LogTF(name_ + NVD_IMU_P,
                        NVD_GIMBAL_N,
                        armors_3d.imu_data.quat,
-                       Eigen::Vector3d(0, 0, 0),
+                       armors_3d.imu_data.SmallYawOriginOffset(),
                        armors_3d.cap_stamp);
     NV_RERUN_REC.LogTF(name_ + NVD_GIMBAL_P,
                        NVD_CAMERA_N,

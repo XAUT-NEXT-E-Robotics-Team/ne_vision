@@ -34,6 +34,7 @@
 #include "ne_serial_driver/crc.hpp"
 #include "ne_vision/utils/ne_log.hpp"
 #include <fcntl.h>
+#include <poll.h>
 #include <termios.h>
 #include <unistd.h>
 #include <cerrno>
@@ -89,6 +90,7 @@ void NeSerialDriver::Open(int interval_ms, int timeout_ms)
         if (fd >= 0)
         {
           // 成功打开，更新状态
+          std::lock_guard lock(tx_mutex_);
           fd_.store(fd, std::memory_order_release);
           is_open_.store(true, std::memory_order_release);
           NV_INFO("Serial port {} opened successfully", port_);
@@ -108,6 +110,15 @@ void NeSerialDriver::Open(int interval_ms, int timeout_ms)
         std::this_thread::sleep_for(std::chrono::milliseconds(interval_ms));
       }
       return false;
+    };
+
+    // 关闭时等待整帧写完，重试打开时不持锁。
+    auto closePort = [this]() {
+      std::lock_guard lock(tx_mutex_);
+      is_open_.store(false, std::memory_order_release);
+      const int fd = fd_.exchange(-1);
+      if (fd >= 0)
+        ::close(fd);
     };
 
     // 第一次打开
@@ -131,11 +142,7 @@ void NeSerialDriver::Open(int interval_ms, int timeout_ms)
       // 此时是串口断掉了
       else if (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK)
       {
-        // 更新状态并且关闭
-        is_open_.store(false, std::memory_order_release);
-        ::close(fd);
-        fd_.store(-1, std::memory_order_release);
-
+        closePort();
         NV_WARN("Serial port {} disconnected, retrying every {}ms...",
                 port_,
                 interval_ms);
@@ -155,9 +162,7 @@ void NeSerialDriver::Open(int interval_ms, int timeout_ms)
             NV_WARN(
                 "Protocol cmd {} receive timeout, restarting serial port...",
                 h->Cmd());
-            is_open_.store(false, std::memory_order_release);
-            ::close(fd_.load(std::memory_order_acquire));
-            fd_.store(-1, std::memory_order_release);
+            closePort();
             if (!tryOpen())
               return;
             break;
@@ -166,11 +171,7 @@ void NeSerialDriver::Open(int interval_ms, int timeout_ms)
       }
     }
 
-    // 这里是调用了停止函数了
-    int fd = fd_.exchange(-1, std::memory_order_acq_rel);
-    if (fd >= 0)
-      ::close(fd);
-    is_open_.store(false, std::memory_order_release);
+    closePort();
   });
 
   // 解包线程：ring buffer → 帧同步 → CRC校验 → 分发 handler
@@ -309,38 +310,49 @@ void NeSerialDriver::Open(int interval_ms, int timeout_ms)
 
 void NeSerialDriver::Stop()
 {
-  for (auto& h : protocol_handlers_)
-    h->StopReceive();
   receive_thread_.request_stop();
   decode_thread_.request_stop();
+  if (receive_thread_.joinable())
+    receive_thread_.join();
+  if (decode_thread_.joinable())
+    decode_thread_.join();
+  for (auto& h : protocol_handlers_)
+    h->StopReceive();
 }
 
 bool NeSerialDriver::Transmit(uint8_t* buffer, int write_size)
 {
-  if (!is_open_.load(std::memory_order_acquire))
+  std::lock_guard lock(tx_mutex_);
+  const int       fd = fd_.load();
+  if (!buffer || write_size <= 0 || fd < 0)
+    return false;
+
+  // 非阻塞串口可能只写入部分数据。持锁补发剩余字节，限制堵塞时间。
+  using Clock = std::chrono::steady_clock;
+  const auto deadline = Clock::now() + std::chrono::milliseconds(10);
+  int        sent = 0;
+  while (sent < write_size && Clock::now() < deadline)
   {
-    NV_WARN("Serial TX on {} failed: port is not open", port_);
+    const auto n = ::write(fd, buffer + sent, write_size - sent);
+    if (n > 0)
+    {
+      sent += static_cast<int>(n);
+      continue;
+    }
+    if (n < 0 && errno == EINTR)
+      continue;
+    if (n == 0 || errno == EAGAIN || errno == EWOULDBLOCK)
+    {
+      pollfd pfd{fd, POLLOUT, 0};
+      if (::poll(&pfd, 1, 1) >= 0 || errno == EINTR)
+        continue;
+    }
+    NV_WARN("Serial TX on {} failed: {}", port_, std::strerror(errno));
     return false;
   }
-  int     fd = fd_.load(std::memory_order_acquire);
-  ssize_t ret = ::write(fd, buffer, write_size);
-  if (ret < 0)
-  {
-    const int error = errno;
-    NV_WARN("Serial TX on {} failed: fd={}, errno={} ({})",
-            port_,
-            fd,
-            error,
-            std::strerror(error));
-  }
-  else if (ret != write_size)
-  {
-    NV_WARN("Serial TX on {} incomplete: wrote {} of {} bytes",
-            port_,
-            ret,
-            write_size);
-  }
-  return ret == write_size;
+  if (sent != write_size)
+    NV_WARN("Serial TX on {} timed out: sent {}/{}", port_, sent, write_size);
+  return sent == write_size;
 }
 
 // Private methods

@@ -83,6 +83,7 @@ public:
    * Pitch 期望值。 此虚函数由子类（具体物理/数学模型）实现内部推演机制。
    *
    * @param dt 相对于 update_stamp 或预测起始状态的步长时间间隔（秒）
+   * @param[out] target_position 以小 YAW 为原点、IMU 全局方向表示的位置
    * @param[out] yaw_target 预测出的目标云台偏航角 (Yaw)
    * @param[out] pitch_target 预测出的目标云台俯仰角 (Pitch)
    * @return true 预测成功
@@ -140,6 +141,13 @@ public:
   }
 
 protected:
+  // 模型状态以大 YAW 为原点；输出给规划器前转回小 YAW 原点。
+  static Eigen::Vector3d ToSmallYawOrigin(const NeImuData_t& imu_data,
+                                          const Eigen::Vector3d& position)
+  {
+    return position - imu_data.SmallYawOriginOffset();
+  }
+
   /**
    * @brief 原子地更新最新 IMU 数据及其时间戳
    */

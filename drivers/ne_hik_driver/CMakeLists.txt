@@ -87,7 +87,9 @@ add_library(ne_hik_driver STATIC ${NE_HIK_DRIVER_SOURCES} ${NE_HIK_DRIVER_HEADER
 target_link_libraries(ne_hik_driver PUBLIC ne_vision ${MVS_LIBRARY} ${OpenCV_LIBS})
 target_compile_features(ne_hik_driver PUBLIC cxx_std_20)
 target_include_directories(ne_hik_driver
-    PUBLIC  include
+    PUBLIC
+    "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>"
+    "$<INSTALL_INTERFACE:include>"
     PRIVATE "${MVS_INCLUDE_DIR}"
 )
 
@@ -120,3 +122,6 @@ target_link_libraries(ne_hik_driver_test PRIVATE ne_hik_driver)
 target_compile_features(ne_hik_driver_test PRIVATE cxx_std_20)
 
 install(TARGETS ne_hik_driver_test RUNTIME DESTINATION bin)
+
+install(TARGETS ${PROJECT_NAME} EXPORT ne_visionTargets ARCHIVE DESTINATION lib)
+install(DIRECTORY include/ DESTINATION include)

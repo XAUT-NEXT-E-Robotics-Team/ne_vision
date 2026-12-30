@@ -24,3 +24,6 @@ GPG-PUB-KEY-INTEL-SW-PRODUCTS.PUB
 /CMakeUserPresets.json
 /__pycache__/
 /tests/__pycache__/
+
+# colcon 构建日志
+/log/

@@ -19,6 +19,10 @@ auto_aim:
     additional_predict_time: 0.0 # 额外预测时间，单位秒
 
 hardware:
+  big_to_small:
+    t: # 小 YAW 原点在大 YAW 坐标系下的位置（米）
+      x: 0.0
+      y: 0.0
   camera:
     camera_matrix:
       # 相机内参

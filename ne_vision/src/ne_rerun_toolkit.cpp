@@ -54,7 +54,7 @@ bool ValidIntrinsics(const Eigen::Matrix3d& K)
          K(2, 2) == 1.0;
 }
 
-rerun::datatypes::Vec3D ToRerun(const Eigen::Vector3d& value)
+rerun::Vec3D ToRerun(const Eigen::Vector3d& value)
 {
   return {static_cast<float>(value.x()),
           static_cast<float>(value.y()),
@@ -329,7 +329,7 @@ void NeRerunToolkit::LogStaticPinhole(const std::string&     path,
   rec_uptr_->log_static(
       path,
       rerun::Pinhole(rerun::components::PinholeProjection(
-                         rerun::datatypes::Mat3x3(matrix.data())))
+                         rerun::Mat3x3(matrix.data())))
           .with_resolution(width, height)
           .with_camera_xyz(rerun::components::ViewCoordinates::RDF));
 }

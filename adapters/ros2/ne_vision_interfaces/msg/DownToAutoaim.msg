@@ -1,0 +1,9 @@
+std_msgs/Header header
+geometry_msgs/Quaternion orientation
+geometry_msgs/Vector3 angular_velocity
+geometry_msgs/Vector3 linear_acceleration
+float32 big_to_small_yaw
+uint8 COLOR_RED=82
+uint8 COLOR_BLUE=66
+uint8 our_color
+float32 bullet_speed

@@ -127,6 +127,7 @@ private:
   bool armors2dImuSync();
   void transformToImuFrame();
   void lmOptimize();
+  void translateToBigYawOrigin();
   // void reprojectAndFillDebugInfo();
 
   std::string name_;

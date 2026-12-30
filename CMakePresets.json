@@ -212,6 +212,33 @@
         "USE_SYMLINK_INSTALL": "ON",
         "MVS_SDK_ROOT": "/opt/MVS"
       }
+    },
+    {
+      "name": "ros2_ov",
+      "inherits": "reality_ov",
+      "displayName": "ROS 2 · ov",
+      "description": "核心库和双驱动，随后用 colcon 构建 ROS 2 适配器",
+      "cacheVariables": {
+        "ADAPTER_ENABLE_NE_VISION_REALITY": "OFF"
+      }
+    },
+    {
+      "name": "ros2_trt",
+      "inherits": "reality_trt",
+      "displayName": "ROS 2 · trt",
+      "description": "核心库和双驱动，随后用 colcon 构建 ROS 2 适配器",
+      "cacheVariables": {
+        "ADAPTER_ENABLE_NE_VISION_REALITY": "OFF"
+      }
+    },
+    {
+      "name": "ros2_default",
+      "inherits": "reality_default",
+      "displayName": "ROS 2 · default",
+      "description": "核心库和双驱动，随后用 colcon 构建 ROS 2 适配器",
+      "cacheVariables": {
+        "ADAPTER_ENABLE_NE_VISION_REALITY": "OFF"
+      }
     }
   ],
   "buildPresets": [
@@ -250,6 +277,18 @@
     {
       "name": "all_default",
       "configurePreset": "all_default"
+    },
+    {
+      "name": "ros2_ov",
+      "configurePreset": "ros2_ov"
+    },
+    {
+      "name": "ros2_trt",
+      "configurePreset": "ros2_trt"
+    },
+    {
+      "name": "ros2_default",
+      "configurePreset": "ros2_default"
     }
   ]
 }

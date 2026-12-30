@@ -1,0 +1,12 @@
+std_msgs/Header header
+uint8 STATE_STOP=0
+uint8 STATE_ERROR=1
+uint8 STATE_WARNING=2
+uint8 STATE_IDLE=3
+uint8 STATE_AIMING=4
+uint8 state
+bool has_target
+float32 target_yaw
+float32 target_pitch
+float32 target_distance
+string target_id

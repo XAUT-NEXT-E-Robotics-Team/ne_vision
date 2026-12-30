@@ -69,6 +69,10 @@ auto_aim:
 
 # 外设硬件参数
 hardware:
+  big_to_small:
+    t: # 小 YAW 原点在大 YAW 坐标系下的位置（米）
+      x: 0.0
+      y: 0.0
   camera:
     camera_matrix:
       # 相机内参

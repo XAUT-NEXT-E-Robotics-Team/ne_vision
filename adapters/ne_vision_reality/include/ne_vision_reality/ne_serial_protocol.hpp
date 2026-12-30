@@ -34,6 +34,8 @@
 
 #pragma once
 
+#include <cstdint>
+
 namespace ne_vision_reality
 {
 
@@ -48,7 +50,7 @@ struct GimbalInputProtocol_t
   float acc[3];
 
   // 我们的颜色和弹速
-  char  out_color = 'R';
+  char  our_color = 'R';
   float bullet_speed = 20;
 };
 struct GimbalControlProtocol_t

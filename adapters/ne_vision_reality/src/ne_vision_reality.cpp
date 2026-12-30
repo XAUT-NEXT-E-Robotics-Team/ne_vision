@@ -84,6 +84,12 @@ int main()
   auto hardware_config_path =
       exe_dir + "/../share/ne_vision_reality/config/hardware.yaml";
 
+  const auto share_dir = std::filesystem::path(exe_dir).parent_path() / "share";
+  const auto config_node =
+      NeParam::LoadYamlFile(config_path, share_dir.string(), exe_dir);
+  if (!config_node.IsDefined() || config_node.IsNull())
+    return 1;
+
   // 初始化自瞄
   NeAutoAim auto_aim;
 
@@ -257,7 +263,7 @@ int main()
     serial_driver.Open();
   else
     virtual_gimbal_task.Start();
-  auto_aim.Start(config_path);
+  auto_aim.Start(config_node);
   auto_aim.Spin();
 
   // 停止

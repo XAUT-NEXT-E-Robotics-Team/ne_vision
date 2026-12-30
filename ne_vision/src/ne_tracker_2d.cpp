@@ -215,6 +215,7 @@ void NeTracker2D::Tarck2D()
 
   transformToImuFrame();
   lmOptimize();
+  translateToBigYawOrigin();
 
   // ONLY FOR DEBUG
   // reprojectAndFillDebugInfo();
@@ -434,6 +435,15 @@ void NeTracker2D::transformToImuFrame()
         imu_data_.quat *
         (gimbal_to_camera_.q * each.camera_to_armor.t + gimbal_to_camera_.t);
   }
+}
+
+void NeTracker2D::translateToBigYawOrigin()
+{
+  // imu_to_armor.t 当前以小 YAW 为原点，方向已由 IMU 四元数转到全局。
+  const Eigen::Vector3d offset = imu_data_.SmallYawOriginOffset();
+
+  for (auto& each : current_aim_.aim_armors)
+    each.imu_to_armor.t += offset;
 }
 
 // 实现原理见docs：pnp_optimize_and_cov.md

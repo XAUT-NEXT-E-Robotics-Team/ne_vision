@@ -127,3 +127,16 @@ if(ADAPTER_ENABLE_NE_VISION_REALITY)
         message(WARNING "[ne_vision_builder] adapters/ne_vision_reality directory not found, skipping...")
     endif()
 endif()
+
+# 导出静态库及传递依赖，复用 Rerun 和 yaml-cpp 各自的安装目标。
+include(CMakePackageConfigHelpers)
+set(config_dir lib/cmake/ne_vision)
+configure_package_config_file(cmake/ne_visionConfig.cmake.in
+    "${CMAKE_CURRENT_BINARY_DIR}/ne_visionConfig.cmake"
+    INSTALL_DESTINATION "${config_dir}")
+install(EXPORT ne_visionTargets NAMESPACE ne_vision:: DESTINATION "${config_dir}")
+install(FILES "${CMAKE_CURRENT_BINARY_DIR}/ne_visionConfig.cmake" DESTINATION "${config_dir}")
+if(NE_VISION_DETECTOR_BACKEND STREQUAL "ne_detector_adl_trt")
+    install(FILES ne_vision/backends/src/ne_detector_adl_trt/cmake/FindTensorRT.cmake
+            DESTINATION "${config_dir}")
+endif()

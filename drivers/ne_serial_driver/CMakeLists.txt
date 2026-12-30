@@ -66,4 +66,10 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_link_libraries(ne_serial_driver PUBLIC atomic)
 endif()
 target_compile_features(ne_serial_driver PUBLIC cxx_std_20)
-target_include_directories(ne_serial_driver PUBLIC include)
+target_include_directories(ne_serial_driver PUBLIC
+    "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>"
+    "$<INSTALL_INTERFACE:include>"
+)
+
+install(TARGETS ${PROJECT_NAME} EXPORT ne_visionTargets ARCHIVE DESTINATION lib)
+install(DIRECTORY include/ DESTINATION include)

@@ -46,6 +46,8 @@
 #include <chrono>
 #include <cstring>
 #include <functional>
+#include <mutex>
+#include <memory>
 #include <thread>
 #include <type_traits>
 #include <vector>
@@ -183,6 +185,9 @@ private:
     callback_thread_.request_stop();
     notified_.store(true);
     notified_.notify_all();
+    if (callback_thread_.joinable() &&
+        callback_thread_.get_id() != std::this_thread::get_id())
+      callback_thread_.join();
   }
 
   bool isTimeout() const override
@@ -270,6 +275,7 @@ private:
 
   size_t buffer_size_ = 1024;
 
+  std::mutex tx_mutex_;
   std::atomic<int>  fd_{-1};
   std::atomic<bool> is_open_{false};
 

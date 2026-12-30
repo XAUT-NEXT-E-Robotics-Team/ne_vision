@@ -149,19 +149,13 @@ public:
     return NodeWrapper(lock, m_node[key]);
   }
 
-  // Expand config macros using the installed layout: <prefix>/bin/<exe>
-  // and <prefix>/share. Replacement paths have no trailing slash.
-  bool LoadFromFile(const std::string& file_path, bool ne_config_macro = true)
+  // 路径由调用方提供，未指定的宏保持原样。
+  static YAML::Node LoadYamlFile(const std::string& file_path,
+                                 const std::string& share_dir = "",
+                                 const std::string& exe_dir = "")
   {
-    std::unique_lock<std::recursive_mutex> lock(m_mutex);
     try
     {
-      if (!ne_config_macro)
-      {
-        m_node = YAML::LoadFile(file_path);
-        return true;
-      }
-
       std::ifstream fin(file_path);
       if (!fin.is_open())
         throw YAML::BadFile(file_path);
@@ -169,11 +163,12 @@ public:
       std::string content((std::istreambuf_iterator<char>(fin)),
                           std::istreambuf_iterator<char>());
 
-      const auto exe_dir = GetExecutablePath().parent_path();
-      const auto share_dir = exe_dir.parent_path() / "share";
       const auto replace_all = [&content](const std::string& macro,
-                                          const std::string& value)
-      {
+                                          std::string        value) {
+        if (value.empty())
+          return;
+        while (value.size() > 1 && value.back() == '/')
+          value.pop_back();
         std::size_t pos = 0;
         while ((pos = content.find(macro, pos)) != std::string::npos)
         {
@@ -181,16 +176,34 @@ public:
           pos += value.size();
         }
       };
-      replace_all("<EXE_DIR>", exe_dir.string());
-      replace_all("<SHARE_DIR>", share_dir.string());
-      m_node = YAML::Load(content);
-      return true;
+      replace_all("<SHARE_DIR>", share_dir);
+      replace_all("<EXE_DIR>", exe_dir);
+      return YAML::Load(content);
     }
     catch (const std::exception& e)
     {
       NV_ERROR("Failed to load param file: {} Error: {}", file_path, e.what());
-      return false;
+      return YAML::Node(YAML::NodeType::Undefined);
     }
+  }
+
+  bool LoadFromNode(const YAML::Node& node)
+  {
+    if (!node.IsDefined() || node.IsNull())
+      return false;
+    LockType lock(m_mutex);
+    m_node.reset(YAML::Clone(node));
+    return true;
+  }
+
+  bool LoadFromFile(const std::string& file_path, bool ne_config_macro = true)
+  {
+    if (!ne_config_macro)
+      return LoadFromNode(LoadYamlFile(file_path));
+    const auto exe_dir = GetExecutablePath().parent_path();
+    return LoadFromNode(LoadYamlFile(file_path,
+                                     (exe_dir.parent_path() / "share").string(),
+                                     exe_dir.string()));
   }
 
   bool Load(const std::string& file_path, bool ne_config_macro = true)

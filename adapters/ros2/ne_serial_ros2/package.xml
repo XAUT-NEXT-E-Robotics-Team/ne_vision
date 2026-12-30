@@ -1,0 +1,21 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>ne_serial_ros2</name>
+  <version>0.1.0</version>
+  <description>NE Vision NeSerialNode component and standalone executable.</description>
+  <maintainer email="ziyedeyuu@163.com">Zhaoyu Chen</maintainer>
+  <license>Apache-2.0</license>
+  <buildtool_depend>ament_cmake_auto</buildtool_depend>
+  <depend>rclcpp</depend>
+  <depend>rclcpp_components</depend>
+  <depend>ne_vision_interfaces</depend>
+  <depend>geometry_msgs</depend>
+  <depend>std_msgs</depend>
+  <depend>libopencv-dev</depend>
+  <depend>eigen</depend>
+  <depend>spdlog</depend>
+  <depend>libatomic</depend>
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>

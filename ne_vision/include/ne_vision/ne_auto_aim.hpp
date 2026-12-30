@@ -39,8 +39,8 @@
 // 使用示例:
 //   NeAutoAim auto_aim;
 //   auto_aim.SetGimbalCallback([](const NeAutoAimResult_t& r) { /* 发串口 */
-//   }); auto_aim.Start("config.yaml"); auto_aim.Spin(); // 阻塞主线程直到
-//   Stop()
+//   }); auto_aim.Start(NeParam::LoadYamlFile("config.yaml"));
+//   auto_aim.Spin(); // 阻塞主线程直到 Stop()
 
 #pragma once
 
@@ -113,7 +113,8 @@ public:
 
   void UpdateImu(const Eigen::Vector3d&    acc,
                  const Eigen::Vector3d&    gyro,
-                 const Eigen::Quaterniond& quat);
+                 const Eigen::Quaterniond& quat,
+                 double                    big_to_small_yaw = 0.0);
 
   void UpdateRobotInfo(char our_color, double bullet_velocity);
 
@@ -134,7 +135,7 @@ public:
 
   /* === 生命周期 === */
 
-  void Start(std::string config_file_path);
+  void Start(const YAML::Node& config);
   void Stop();
 
   inline bool IsRunning() const

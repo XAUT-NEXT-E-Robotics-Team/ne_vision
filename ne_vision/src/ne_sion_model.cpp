@@ -160,9 +160,11 @@ void NeSionAimPredictor::Predict(double                         dt,
   //   }
   // }
 
-  // 2. 使用预测时刻车中心指向原点的方向，不依赖当前云台朝向。
+  // 2. 使用预测时刻车中心指向小 YAW 原点的方向，不依赖当前云台朝向。
+  const Eigen::Vector3d center_in_small = ToSmallYawOrigin(
+      imu_data, Eigen::Vector3d(x_pred.p.x(), x_pred.p.y(), 0.0));
   const double center_to_origin_yaw =
-      std::atan2(-x_pred.p.y(), -x_pred.p.x());
+      std::atan2(-center_in_small.y(), -center_in_small.x());
 
   // 3. 选择外法线与车中心指向原点方向夹角最小的装甲板。
   double min_yaw_diff = std::numeric_limits<double>::max();
@@ -176,7 +178,7 @@ void NeSionAimPredictor::Predict(double                         dt,
     if (yaw_diff < min_yaw_diff)
     {
       min_yaw_diff = yaw_diff;
-      target_position = armor_pos.head<3>();
+      target_position = ToSmallYawOrigin(imu_data, armor_pos.head<3>());
       target_yaw = atan2(target_position.y(), target_position.x());
       target_velocity = armor_vel;
     }

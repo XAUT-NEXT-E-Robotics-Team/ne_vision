@@ -79,8 +79,10 @@ void NeVisionGd::_bind_methods()
   godot::ClassDB::bind_method(godot::D_METHOD("updata_frame", "frame"),
                               &NeVisionGd::UpdataFrame);
 
-  godot::ClassDB::bind_method(godot::D_METHOD("start", "config_path"),
-                              &NeVisionGd::Start);
+  godot::ClassDB::bind_method(
+      godot::D_METHOD("start", "config_path", "share_dir"),
+      &NeVisionGd::Start,
+      DEFVAL(godot::String("")));
 
   godot::ClassDB::bind_method(
       godot::D_METHOD("update_imu", "acc", "gyro", "quat", "delay_s"),
@@ -98,7 +100,8 @@ NeVisionGd::NeVisionGd() { NV_INFO("NeVisionGd constructor called."); }
 
 NeVisionGd::~NeVisionGd() { NV_INFO("NeVisionGd destructor called."); }
 
-void NeVisionGd::Start(const godot::String& config_path)
+void NeVisionGd::Start(const godot::String& config_path,
+                       const godot::String& share_dir)
 {
   if (!auto_aim_uPtr_)
   {
@@ -115,7 +118,10 @@ void NeVisionGd::Start(const godot::String& config_path)
       return;
     }
   }
-  auto_aim_uPtr_->Start(config_path.utf8().get_data());
+  const auto config_node = NeParam::LoadYamlFile(config_path.utf8().get_data(),
+                                                 share_dir.utf8().get_data(),
+                                                 GetExecutableDirStr());
+  auto_aim_uPtr_->Start(config_node);
 }
 
 void NeVisionGd::UpdataFrame(const godot::Ref<godot::Image>& gd_img)

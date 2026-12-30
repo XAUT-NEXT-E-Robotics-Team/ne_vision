@@ -1,0 +1,111 @@
+ne_vision_ros2:
+  ros__parameters:
+    # 节点与海康相机驱动参数（纯 ROS 2 参数体系）
+    enable_camera: true
+    share_dir: ""  # 留空自动推导为合并安装目录下的 share（含 ne_vision/model）
+    hik_camera:
+      serial_number: ""
+      pixel_format: "BGR8"  # AUTO/MONO8/BAYER_RG8/BAYER_BG8/BAYER_GB8/BAYER_GR8/RGB8/BGR8
+      width: 1440
+      height: 1080
+      exposure_us: 8000.0
+      gain_db: 10.0
+      rotate_180: true
+      watchdog_ms: 500
+      retry_interval_ms: 500
+
+    # 自瞄核心算法参数（节点启动时自动还原为 YAML::Node 传入 NeAutoAim::Start）
+    auto_aim:
+      main:
+        imu_later_time: 0.01  # IMU 比相机晚的时间，单位秒，允许为负数
+      detector:
+        adl:
+          model_path: "<SHARE_DIR>/ne_vision/model/0526"
+      tracker_2d:
+        lost_count_threshold: 30   # 连续多少次未识别判定目标丢失
+        detector_variance: 3.0     # 识别方差，单位像素^2
+      tracker_3d:
+        sion_model:
+          init_R: 0.3
+          init_omega: 5.0
+          init_max_count_value: 10
+          init_alpha: 0.2
+          var_a_min: 0.01
+          var_a_max: 100.0
+          var_beta_min: 0.0001
+          var_beta_max: 50.0
+          q_scale_rate: 0.3
+          var_z: 0.0001
+          var_R: 0.00000001
+          omega_dead_band: 0.3
+          max_divergence_count: 5
+          max_R: 0.6
+          min_R: 0.1
+          max_omega: 12.0
+      ne_planner:
+        fire_control_scale_pitch: 1.2
+        fire_control_scale_yaw: 0.8
+        additional_predict_time: 0.02
+        isla:
+          waypoint_num: 10
+          waypoint_T: 0.02
+          sample_num: 20
+          w_p_yaw: 1.0
+          w_p_pitch: 1.0
+          w_a_yaw: 0.000002
+          w_a_pitch: 0.0000001
+          last_traj_valid_delta: 0.1
+
+    # Rerun 可视化调试
+    rerun_debug:
+      enable: false
+      jpeg_quality: 20
+      type: "online"  # online 或 file
+      path: "rerun+http://127.0.0.1:9876/proxy"
+      name: "nv"
+
+    # 相机内参、畸变与云台外参
+    hardware:
+      big_to_small:
+        t: # 小 YAW 原点在大 YAW 坐标系下的位置（米）
+          x: 0.0
+          y: 0.0
+      camera:
+        camera_matrix:
+          fx: 1793.1
+          fy: 1790.4
+          cx: 723.0506
+          cy: 529.9531
+        dist_coeffs:
+          k1: -0.08410
+          k2: 0.19610
+          p1: -0.0
+          p2: -0.0
+          k3: 0.0
+        gimbal_to_camera:
+          r:
+            r: 0.0
+            p: -0.2
+            y: -0.1
+          t:
+            x: 0.14
+            y: 0.05
+            z: 0.00
+      muzzle:
+        gimbal_to_muzzle:
+          t:
+            x: 0.1
+        ball_type: "small"  # small 或 large
+
+    # 装甲板物理尺寸
+    rm:
+      armor:
+        small:
+          width: 0.135
+          height: 0.055
+        large:
+          width: 0.225
+          height: 0.055
+        outpost:
+          width: 0.135
+          height: 0.055

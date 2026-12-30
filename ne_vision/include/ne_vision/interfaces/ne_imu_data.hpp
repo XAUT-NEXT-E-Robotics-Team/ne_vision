@@ -37,6 +37,8 @@
 
 #include "Eigen/Dense"
 #include "Eigen/src/Geometry/Quaternion.h"
+#include "ne_vision/utils/ne_translation.hpp"
+#include "ne_vision/utils/ne_math.hpp"
 #include <chrono>
 
 namespace ne_vision
@@ -82,6 +84,12 @@ struct NeImuData_t
     result.gyro = (1.0 - alpha) * a1.gyro + alpha * a2.gyro;
     result.quat =
         a1.quat.normalized().slerp(alpha, a2.quat.normalized()).normalized();
+    result.big_to_small.t() =
+        (1.0 - alpha) * a1.big_to_small.t() + alpha * a2.big_to_small.t();
+    result.big_to_small.q() = a1.big_to_small.q()
+                                  .normalized()
+                                  .slerp(alpha, a2.big_to_small.q().normalized())
+                                  .normalized();
     return result;
   }
 
@@ -91,6 +99,17 @@ struct NeImuData_t
   Eigen::Vector3d    acc;  // Acceleration in m/s^2
   Eigen::Vector3d    gyro; // Angular velocity in rad/s. Not use now
   Eigen::Quaterniond quat; // Orientation as a quaternion
+  NeTranslation big_to_small; // 小 YAW 坐标系到大 YAW 坐标系的变换
+
+  // 大 YAW 原点到小 YAW 原点的水平位移，表达在 IMU 的全局方向下。
+  Eigen::Vector3d SmallYawOriginOffset() const
+  {
+    const double small_yaw = math::QuaternionToYaw(quat);
+    const double relative_yaw = math::QuaternionToYaw(big_to_small.q());
+    const double big_yaw = math::WrapToPi(small_yaw - relative_yaw);
+    return Eigen::AngleAxisd(big_yaw, Eigen::Vector3d::UnitZ()) *
+           big_to_small.t();
+  }
 };
 
 } // namespace interfaces

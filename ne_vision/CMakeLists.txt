@@ -68,17 +68,22 @@ add_library(
 )
 
 target_include_directories(${PROJECT_NAME} PUBLIC
-    "${CMAKE_CURRENT_SOURCE_DIR}/include"
+    "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>"
+    "$<INSTALL_INTERFACE:include>"
     ${OpenCV_INCLUDE_DIRS}
 )
 target_compile_features(${PROJECT_NAME} PUBLIC cxx_std_20)
 
+set(YAML_CPP_INSTALL ON)
 add_subdirectory(3rds/yaml-cpp)
 
 # 强依赖RERUN
 message(STATUS "[ne_vision] Rerun debug is enabled.
     Rerun SDK will be integrated for enhanced debugging capabilities.")
 message(STATUS "[ne_vision] Please wait for download.")
+if(POLICY CMP0135)
+    cmake_policy(SET CMP0135 NEW)
+endif()
 include(FetchContent)
 FetchContent_Declare(
     rerun_sdk
@@ -115,7 +120,7 @@ file(GLOB_RECURSE
 
 target_precompile_headers(
     ${PROJECT_NAME}
-    PUBLIC
+    PRIVATE
     ${NE_VISION_UTILS_HEADERS}
 )
 
@@ -126,7 +131,7 @@ target_precompile_headers(
 include(${CMAKE_SOURCE_DIR}/cmake/install_resource.cmake)
 
 # Install library
-install(TARGETS ${PROJECT_NAME}
+install(TARGETS ${PROJECT_NAME} EXPORT ne_visionTargets
         RUNTIME DESTINATION bin
         ARCHIVE DESTINATION lib
         LIBRARY DESTINATION lib

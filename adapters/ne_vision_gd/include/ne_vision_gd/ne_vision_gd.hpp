@@ -65,7 +65,8 @@ public:
   NeVisionGd();
   ~NeVisionGd();
 
-  void Start(const godot::String& config_path);
+  void Start(const godot::String& config_path,
+             const godot::String& share_dir = "");
   void UpdataFrame(const godot::Ref<godot::Image>& gd_img);
   void UpdateImu(const godot::Vector3&    acc,
                  const godot::Vector3&    gyro,
