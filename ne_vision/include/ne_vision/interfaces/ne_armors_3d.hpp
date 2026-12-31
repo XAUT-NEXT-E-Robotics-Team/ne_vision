@@ -67,6 +67,23 @@ struct NeArmors3D_t
     Eigen::Quaterniond q;
     double             yaw;
     Eigen::Matrix4d    cov;
+    // === [AI实现] 开始 ===
+    // 保留运动补偿前的静态观测方差。零表示旧数据未提供该字段。
+    double static_z_var = 0;
+    double static_rad_var = 0;
+    double motion_cov_std = 0; // 附加水平标准差，单位米
+
+    // [AI实现] 旋转目标的半径主要由水平切向（垂直视线方向）高精度观测约束，
+    // 按垂直视线方向投影可避免远距深度方差 (d^4) 失真导致 5m 半径时间常数塌缩。
+    double RadialVariance(const Eigen::Matrix4d& covariance) const
+    {
+      if (t.head<2>().squaredNorm() < 1e-12)
+        return covariance(1, 1);
+      const Eigen::Vector2d u = t.head<2>().normalized();
+      const Eigen::Vector2d u_lat(-u.y(), u.x());
+      return u_lat.dot(covariance.topLeftCorner<2, 2>() * u_lat);
+    }
+    // === [AI实现] 结束 ===
   };
 
   // 请优先根据这个数组大小是否为空判断是否识别到

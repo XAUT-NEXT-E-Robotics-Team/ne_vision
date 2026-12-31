@@ -83,17 +83,28 @@ void NeRerunDebug::DebugTask()
 #ifdef NV_ENABLE_RERUN
   rerun = NV_RERUN_REC.IsEnabled();
 #endif
-  web_.Collect();
-
-  // 画图 + 内参数发布
-  interfaces::NeFrameInput_t msg;
-  const auto frame_stamp = NV_CHANNELS.frame_input_sPtr()->GetNewestStamp();
-  // 先检查通道时间，避免未更新时仍深拷贝整张图像；读取后再次检查实际帧。
-  if (frame_stamp && (rerun || web_.WantsFrame(*frame_stamp)) &&
-      IsNewStamp(*frame_stamp, last_frame_stamp_) &&
-      NV_CHANNELS.frame_input_sPtr()->Receive(msg) && !msg.frame.Empty() &&
-      IsNewStamp(msg.cap_stamp, last_frame_stamp_))
+  // === [AI实现] 开始 ===
+  // 网页从图像历史中查找规划所用帧；Rerun 仍独立使用最新帧。
+  const auto paired = web_.Collect();
+  const auto frames = NV_CHANNELS.frame_input_sPtr();
+  const auto newest = frames->GetNewestStamp();
+  const auto web_stamp = paired ? paired : newest;
+  const bool want_web = web_stamp && web_.WantsFrame(*web_stamp);
+  const bool want_rerun = rerun && newest && IsNewStamp(*newest, last_frame_stamp_);
+  interfaces::NeFrameInput_t msg, captured;
+  const bool latest_ok = (want_rerun || (want_web && !paired)) &&
+                         frames->Receive(msg) && !msg.frame.Empty();
+  const bool separate = paired && (!latest_ok || msg.cap_stamp != *paired);
+  const bool stream = want_web &&
+      (separate ? frames->Find(captured, [&](const auto& f) {
+                    return f.cap_stamp == *paired;
+                  }) && !captured.frame.Empty()
+                : latest_ok);
+  rerun = want_rerun && latest_ok;
+  if (stream || rerun)
   {
+    const auto& web_frame = separate ? captured : msg;
+    // === [AI实现] 结束 ===
     // 等待第一次有效图像接收到后，根据实际情况发布一次相机和图像参数
 #ifdef NV_ENABLE_RERUN
     if (rerun && !run_once_flag_)
@@ -126,13 +137,12 @@ void NeRerunDebug::DebugTask()
     }
 
 #endif
-    const bool                 stream = web_.WantsFrame(msg.cap_stamp);
     try
     {
-      const cv::Mat& image = msg.frame;
       const double   web_scale = stream ? web_.Scale() : 1.0;
       if (stream)
       {
+        const cv::Mat& image = web_frame.frame; // [AI实现]
         cv::Mat                    scaled;
         const cv::Mat&             src = web_scale < 0.999 ? scaled : image;
         if (web_scale < 0.999)
@@ -143,17 +153,18 @@ void NeRerunDebug::DebugTask()
                          web_jpeg,
                          {cv::IMWRITE_JPEG_QUALITY, web_.Quality()}))
         {
-          web_.Frame(msg.cap_stamp, web_jpeg);
+          web_.Frame(web_frame.cap_stamp, web_jpeg); // [AI实现]
 #ifdef NV_ENABLE_RERUN
-          if (rerun && web_scale >= 0.999)
+          if (rerun && !separate && web_scale >= 0.999) // [AI实现]
             NV_RERUN_REC.LogJpeg(
                 name_ + NVD_CAMERA_FRAME_P, std::move(web_jpeg), msg.cap_stamp);
 #endif
         }
       }
 #ifdef NV_ENABLE_RERUN
-      if (rerun && (!stream || web_scale < 0.999))
+      if (rerun && (!stream || separate || web_scale < 0.999)) // [AI实现]
       {
+        const cv::Mat& image = msg.frame; // [AI实现]
         std::vector<unsigned char> rerun_jpeg;
         if (cv::imencode(".jpg",
                          image,
@@ -170,7 +181,7 @@ void NeRerunDebug::DebugTask()
     {
       NV_WARN("JPEG encoding failed: {}", error.what());
     }
-    last_frame_stamp_ = msg.cap_stamp;
+    if (rerun) last_frame_stamp_ = msg.cap_stamp; // [AI实现]
   }
 
 #ifdef NV_ENABLE_RERUN

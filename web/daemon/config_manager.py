@@ -87,6 +87,18 @@ LABELS = dict(
     ball_type="弹丸类型",
     init_R="初始半径",
     init_omega="初始角速度",
+    # === [AI实现] 开始 ===
+    imu_angle_std_deg="云台姿态标准差（度）",
+    sync_jitter_ms="同步残差标准差（毫秒）",
+    tau_z="高度时间常数（秒）",
+    tau_R="半径时间常数（秒）",
+    m0_S_a="平稳模式平移谱密度",
+    m0_S_beta="平稳模式旋转谱密度",
+    m1_S_a="平移机动模式平移谱密度",
+    m1_S_beta="平移机动模式旋转谱密度",
+    m2_S_a="旋转机动模式平移谱密度",
+    m2_S_beta="旋转机动模式旋转谱密度",
+    # === [AI实现] 结束 ===
     var_z="高度方差",
     var_R="半径方差",
     var_a_min="最小加速度方差",
@@ -94,6 +106,8 @@ LABELS = dict(
     var_beta_min="最小角加速度方差",
     var_beta_max="最大角加速度方差",
     additional_predict_time="额外预测时间",
+    muzzle_yaw_offset_deg="枪口 Yaw 静态偏置（度）",  # [AI实现]
+    muzzle_pitch_offset_deg="枪口 Pitch 静态偏置（度）",  # [AI实现]
     lost_count_threshold="丢失帧数阈值",
     detector_variance="识别方差",
 )
@@ -121,10 +135,18 @@ LIMITS = dict(
     waypoint_num=(2, None),
     sample_num=(0, None),
     init_alpha=(0, 1),
+    imu_angle_std_deg=(0, None),  # [AI实现]
+    sync_jitter_ms=(0, None),  # [AI实现]
+    muzzle_yaw_offset_deg=(-15, 15),  # [AI实现]
+    muzzle_pitch_offset_deg=(-15, 15),  # [AI实现]
     width=(0, None),
     height=(0, None),
 )
 for key in [
+    # === [AI实现] 开始 ===
+    "tau_z", "tau_R",
+    "m0_S_a", "m0_S_beta", "m1_S_a", "m1_S_beta", "m2_S_a", "m2_S_beta",
+    # === [AI实现] 结束 ===
     "max_segment_min",
     "max_segment_gb",
     "max_total_gb",

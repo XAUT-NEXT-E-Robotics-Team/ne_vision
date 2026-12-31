@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <memory>
 #include <vector>
+#include <optional> // [AI实现]
 
 namespace ne_vision
 {
@@ -27,7 +28,7 @@ public:
   ~NeWebDebug();
   bool Start();
   void Stop();
-  void Collect();
+  std::optional<Stamp> Collect(); // [AI实现] 返回调试图像应选取的拍摄时间
   bool   WantsFrame(Stamp stamp) const;
   int    Quality() const;
   double Scale() const;

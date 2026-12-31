@@ -99,16 +99,10 @@ void NeTracker3D::Track()
   if (!armors_3d_i_.armors.empty())
     last_detected_stamp_ = now; // 更新最后观测到装甲板的时间点
 
-  // 2.如果还没有空闲，在没识别到，或者识别到的还是当前目标，就继续跟踪
-  //   下面逻辑会自动切换为仅预测
-  if (armors_3d_i_.armors.empty() ||
-      armors_3d_i_.aim_id == current_tracking_aim_)
-  {
-    goto DO_NORMAL_TRACKING;
-  }
-
-  // 3. 如果目标变化了，这里创建新的跟踪器，即使没有跟丢（尊重2D选板）
-  if (current_tracking_aim_ != armors_3d_i_.aim_id)
+  // 只有实际观测到新目标时才切换，丢帧时沿用原模型预测。
+  const bool target_changed = !armors_3d_i_.armors.empty() &&
+                              current_tracking_aim_ != armors_3d_i_.aim_id;
+  if (target_changed)
   {
     if (IS_SION_MODEL(armors_3d_i_.aim_id))
     {
@@ -122,14 +116,7 @@ void NeTracker3D::Track()
 
     // 更新当前跟踪的目标
     current_tracking_aim_ = armors_3d_i_.aim_id;
-    goto DO_NORMAL_TRACKING;
   }
-
-  // 4. 进行正常一次跟踪
-DO_NORMAL_TRACKING:
-
-  // 计算dt
-  static auto last_time = std::chrono::steady_clock::now();
 
   // 分门别类观测
   if (IS_SION_MODEL(current_tracking_aim_))
@@ -138,12 +125,24 @@ DO_NORMAL_TRACKING:
     {
       auto& sion = std::get<sion::NeSionModel>(model_);
 
-      sion.Predict(imu_data_i_, dt);
-
-      // 如果没有识别到，上面给出的armors_3d_i_是空的，模型会自动处理
-      sion.Update(armors_3d_i_);
+      // 初始化已使用本帧观测，直接发布初始状态。
+      if (!target_changed)
+      {
+        sion.Predict(imu_data_i_, dt);
+        sion.Update(armors_3d_i_);
+      }
 
       auto state = sion.GetState();
+      // === [AI实现] 开始 ===
+      auto& debug = aim_state_o.debug;
+      const auto probs = sion.GetModeProbs();
+      debug.imm_phase = static_cast<int>(sion.GetPhase());
+      debug.imm_mu0 = probs[0];
+      debug.imm_mu1 = probs[1];
+      debug.imm_mu2 = probs[2];
+      debug.model_nis = sion.GetNis();
+      debug.motion_cov_std = sion.GetMotionCovStd();
+      // === [AI实现] 结束 ===
       for (int id = 0; id < 4; ++id)
       {
         auto z = sion.Measure(id, state);
@@ -176,7 +175,10 @@ DO_NORMAL_TRACKING:
     aim_state_o.has_target = false;
     aim_state_o.aim_predictor = nullptr;
   }
-SEND:
+  // === [AI实现] 开始 ===
+  aim_state_o.cap_imu_data = imu_data_i_;
+  aim_state_o.has_cap_imu = imu_data_i_.receive_stamp == this_cap_stamp;
+  // === [AI实现] 结束 ===
   aim_state_o.armor_id = current_tracking_aim_;
   aim_state_o.cap_stamp = armors_3d_i_.cap_stamp;
   aim_state_c_sPtr_->Transmit(aim_state_o, aim_state_o.cap_stamp);

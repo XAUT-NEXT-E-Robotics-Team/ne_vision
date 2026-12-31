@@ -22,6 +22,10 @@ ne_vision_ros2:
         adl:
           model_path: "<SHARE_DIR>/ne_vision/model/0526"
       tracker_2d:
+        # === [AI实现] 开始 ===
+        imu_angle_std_deg: 0.15  # 云台姿态标准差，单位度
+        sync_jitter_ms: 1.5      # 图像与姿态同步残差标准差，单位毫秒（启用下包络去抖后起点）
+        # === [AI实现] 结束 ===
         lost_count_threshold: 30   # 连续多少次未识别判定目标丢失
         detector_variance: 3.0     # 识别方差，单位像素^2
       tracker_3d:
@@ -30,13 +34,17 @@ ne_vision_ros2:
           init_omega: 5.0
           init_max_count_value: 10
           init_alpha: 0.2
-          var_a_min: 0.01
-          var_a_max: 100.0
-          var_beta_min: 0.01
-          var_beta_max: 50.0
-          q_scale_rate: 0.3
-          var_z: 0.001
-          var_R: 0.0000001
+          # === [AI实现] 开始 ===
+          tau_z: 0.2   # 高度标量稳态时间常数，单位秒
+          tau_R: 0.5   # 半径标量稳态时间常数，单位秒（旋转耦合实测约 1.7s）
+          # 连续白噪声谱密度，平移为 m²/s³，旋转为 rad²/s³
+          m0_S_a: 0.12    # 平稳
+          m0_S_beta: 0.15
+          m1_S_a: 18.0    # 平移机动
+          m1_S_beta: 1.5
+          m2_S_a: 2.5     # 旋转加速或反转
+          m2_S_beta: 50.0
+          # === [AI实现] 结束 ===
           omega_dead_band: 0.3
           max_divergence_count: 5
           max_R: 0.6
@@ -46,6 +54,10 @@ ne_vision_ros2:
         fire_control_scale_pitch: 1.2
         fire_control_scale_yaw: 0.8
         additional_predict_time: 0.02
+        # === [AI实现] 开始 ===
+        muzzle_yaw_offset_deg: 0.0    # 枪管安装与弹道静态 Yaw 偏置，单位度
+        muzzle_pitch_offset_deg: 0.0  # 枪管安装与弹道静态 Pitch 偏置，单位度
+        # === [AI实现] 结束 ===
         isla:
           waypoint_num: 10
           waypoint_T: 0.02

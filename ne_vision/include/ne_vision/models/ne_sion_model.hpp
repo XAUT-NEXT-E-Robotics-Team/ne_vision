@@ -47,6 +47,10 @@
 
 #pragma once
 
+// === [AI实现] 开始 ===
+#include <algorithm>
+#include <cmath>
+// === [AI实现] 结束 ===
 #include <array>
 #include <chrono>
 
@@ -187,6 +191,7 @@ private:
 class NeSionModel final
 {
   friend class NeSionAimPredictor;
+  friend struct SionTestAccess; // [AI实现] 离线校验过程噪声与混合协方差
 
 private:
   using ErrorState_t = Eigen::Matrix<double, 10, 1>;
@@ -211,12 +216,16 @@ public:
   // 更新状态，输入3D装甲数据
   void Update(const interfaces::NeArmors3D_t& armors);
 
-  NeSionState_t GetState() const
-  {
-    // 获取当前状态，如果当前未确定是哪个假设模型，就取第一个作为默认
-    return models_.at(current_model_idx_ >= 0 ? current_model_idx_ : 0)
-        .esikf_data.x;
-  }
+  // === [AI实现] 开始 ===
+  enum class FilterPhase { INIT_MULTI_HYPOTHESIS, IMM_TRACKING };
+  using Weights = std::array<double, 3>;
+
+  NeSionState_t GetState() const { return fused_state_; } // [AI实现]
+  FilterPhase GetPhase() const { return phase_; } // [AI实现]
+  Weights GetModeProbs() const { return mode_probs_; } // [AI实现]
+  double GetNis() const { return last_nis_; } // [AI实现]
+  double GetMotionCovStd() const { return motion_cov_std_; } // [AI实现]
+  // === [AI实现] 结束 ===
 
   Measurement_t Measure(const NePeriodicNumber_t id, const NeSionState_t& x)
   {
@@ -225,19 +234,26 @@ public:
     return z;
   }
 
-  int GetModelIdx() const { return current_model_idx_; }
-
-  double GetModelCurrentVarA() const
+  // === [AI实现] 开始 ===
+  // 兼容原诊断接口，冷启动时返回 -1，跟踪时返回最大概率模式。
+  int GetModelIdx() const // [AI实现]
   {
-    return models_.at(current_model_idx_ >= 0 ? current_model_idx_ : 0)
-        .current_var_a;
+    if (phase_ == FilterPhase::INIT_MULTI_HYPOTHESIS)
+      return -1;
+    return std::max_element(mode_probs_.begin(), mode_probs_.end()) -
+           mode_probs_.begin();
   }
 
-  double GetModelCurrentVarBeta() const
+  double GetModelCurrentVarA() const // [AI实现]
   {
-    return models_.at(current_model_idx_ >= 0 ? current_model_idx_ : 0)
-        .current_var_beta;
+    return models_[std::max(0, GetModelIdx())].current_var_a;
   }
+
+  double GetModelCurrentVarBeta() const // [AI实现]
+  {
+    return models_[std::max(0, GetModelIdx())].current_var_beta;
+  }
+  // === [AI实现] 结束 ===
 
   static std::string GetName() { return "SionModel"; }
 
@@ -248,22 +264,23 @@ private:
     {
       NeSionState_t   x;      // 当前名义状态
       NeSionState_t   x_pred; // 预测状态
-      ErrorStateMat_t eP;     // 误差状态预测协方差
+      ErrorStateMat_t eP = ErrorStateMat_t::Zero(); // [AI实现] 误差状态预测协方差
     } esikf_data;
 
     double cumulative_cost = 0; // 累积代价，用于多模型评估
     size_t update_count = 0;    // 更新计数器，用于判断何时进行多模型评估
 
-    double current_var_a = 1;    // 当前自适应加速度噪声方差
-    double current_var_beta = 1; // 当前自适应角加速度噪声方差
-    double var_a_base = 0;
-    double var_beta_base = 0;
+    // === [AI实现] 开始 ===
+    double current_var_a = 2.5;   // 冷启动平移谱密度
+    double current_var_beta = 15; // 冷启动角加速度谱密度
+    double log_likelihood = 0;
+    bool matched = false;
+    // === [AI实现] 结束 ===
 
     int  divergence_count = 0; // 连续发散计数器
     bool is_diverged = false;  // 是否发散的标志
 
     double last_nis = 0;
-    double last_dis = 0;
   };
   using Models_t = std::array<ModelStatus_t, 3>;
 
@@ -318,19 +335,16 @@ private:
                             const AccDate_t&               a,
                             ModelStatus_t&                 model);
 
-  // 单次更新函数，给定一组装甲板数据，更新一次状态
-  // model_is_only_one表示当前是否只有一个模型在跑，表示是否是多模型评估模式
-  void updateOnce(const interfaces::NeArmors3D_t& armors,
-                  ModelStatus_t&                  model,
-                  bool                            model_is_only_one);
-
-  // 发散判断 TODO: 发散判断
-  void adaptiveQAndDivergenceCheck(ModelStatus_t& model, double nis);
-
-  // 多模型评估和选择函数，输入所有模型状态，修改current_model_idx为当前选用的模型索引
-  // current_model_idx为负数表示当前仍需同时维护多个模型，无法决策出唯一的模型
-  // 在update里调用她
-  void checkMultipleModel(const Models_t& models);
+  // === [AI实现] 开始 ===
+  using Armor = interfaces::NeArmors3D_t::Armor3D_t;
+  void updateOnce(const Armor& armor, ModelStatus_t& model, bool lock_radius);
+  void updateStaticVariance(const Armor& armor);
+  NeSionState_t meanState(const Weights& weights) const;
+  void mix(double dt);
+  void updateProbabilities();
+  void selectHypothesis();
+  bool outsideBounds(const NeSionState_t& state) const;
+  // === [AI实现] 结束 ===
 
   struct Params_t
   {
@@ -341,17 +355,22 @@ private:
       // 初始参数
       init_R = param["init_R"].as<double>();
       init_omega = param["init_omega"].as<double>();
-      init_max_count_value = param["init_max_count_value"].as<double>();
-      init_alpha = param["init_alpha"].as<double>();
+      init_max_count_value = param["init_max_count_value"].as<int>(10); // [AI实现]
+      init_alpha = param["init_alpha"].as<double>(0.2); // [AI实现]
 
-      // ESIKF参数
-      var_a_min = param["var_a_min"].as<double>();
-      var_a_max = param["var_a_max"].as<double>();
-      var_beta_min = param["var_beta_min"].as<double>();
-      var_beta_max = param["var_beta_max"].as<double>();
-      q_scale_rate = param["q_scale_rate"].as<double>();
-      var_z = param["var_z"].as<double>();
-      var_R = param["var_R"].as<double>();
+      // === [AI实现] 开始 ===
+      // 旧版 var_z、var_R 的量纲与时间常数不同，缺省时使用新默认值。
+      auto positive = [&](const char* key, double fallback) {
+        const double value = param[key].as<double>(fallback);
+        return std::isfinite(value) && value > 0 ? value : fallback;
+      };
+      tau_z = positive("tau_z", 0.2);
+      tau_R = positive("tau_R", 0.8);
+      mode_a = {positive("m0_S_a", 0.12), positive("m1_S_a", 18.0),
+                positive("m2_S_a", 2.5)};
+      mode_beta = {positive("m0_S_beta", 0.15), positive("m1_S_beta", 1.5),
+                   positive("m2_S_beta", 50.0)};
+      // === [AI实现] 结束 ===
       omega_dead_band = param["omega_dead_band"].as<double>();
 
       // 发散检测参数
@@ -380,41 +399,19 @@ private:
                  init_alpha);
         abort();
       }
-      if (var_a_min <= 0 || var_a_max <= 0 || var_a_min >= var_a_max)
-      {
-        NV_ERROR("var_a should be positive and var_a_min should be less than "
-                 "var_a_max! Current values: var_a_min={}, var_a_max={}",
-                 var_a_min,
-                 var_a_max);
-        abort();
-      }
     }
 
     double init_R = 0.3;              // 初始半径，单位米
     double init_omega = 5.0;          // 初始角速度，单位rad/s，正反转初始化
-    double init_max_count_value = 15; // 多少帧后进行评估和选择
+    int init_max_count_value = 10; // [AI实现] 冷启动有效更新次数
     double init_alpha = 0.4;          // 累积代价的低通滤波系数，越大越重视历史
 
     /* === ESIKF === */
 
-    // 自适应加速度噪声阈值参数
-    // 需要在高速变速运动时调整min的值
-    // 需要在低速，匀速或静止时调整max的值
-    // 如果在高速变速或静止时计算得到的实时var并未到达min或max的值
-    // 可以通过调整scale_rate来调整自适应var的变化率，增大它可以让自适应调大或调小更灵活
-    // 默认为中值
-    double var_a_min = 1;
-    double var_a_max = 100;
-
-    // 同理
-    // 默认为中值
-    double var_beta_min = 1;
-    double var_beta_max = 10;
-
-    double q_scale_rate = 0.1;
-
-    double var_z = 0;
-    double var_R = 0;
+    // === [AI实现] 开始 ===
+    double tau_z, tau_R;
+    Weights mode_a, mode_beta;
+    // === [AI实现] 结束 ===
 
     size_t max_iter = 5;   // ESIKF 最大更新迭代次数
     double epsilon = 1e-4; // ESIKF 更新迭代收敛阈值
@@ -436,9 +433,17 @@ private:
 
   } params_;
 
-  // 在正常情况下只有一个模型在运行，初始化时会同时维护多个模型来进行多假设跟踪
-  int      current_model_idx_ = -1;
-  Models_t models_;
+  // === [AI实现] 开始 ===
+  FilterPhase phase_ = FilterPhase::INIT_MULTI_HYPOTHESIS;
+  Models_t models_{};
+  NeSionState_t fused_state_;
+  Weights mode_probs_{1, 0, 0};
+  double ema_static_z_var_ = 1e-4;
+  double ema_static_rad_var_ = 1e-4;
+  double last_nis_ = 0;
+  double motion_cov_std_ = 0;
+  bool initialized_ = false;
+  // === [AI实现] 结束 ===
 };
 
 } // namespace sion

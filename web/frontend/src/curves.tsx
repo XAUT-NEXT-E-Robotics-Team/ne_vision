@@ -19,6 +19,14 @@ const groups = [
     "model_yaw",
     "model_dis",
     "model_omega",
+    // === [AI实现] 开始 ===
+    "imm_phase",
+    "imm_mu0",
+    "imm_mu1",
+    "imm_mu2",
+    "model_nis",
+    "motion_cov_std",
+    // === [AI实现] 结束 ===
     "r1",
     "r2",
     "z1",

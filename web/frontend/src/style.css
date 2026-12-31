@@ -950,9 +950,18 @@ footer {
     width: 21px;
     height: 21px;
   }
+  /* === [AI实现] 开始 === */
   .actions {
     gap: 4px;
+    max-width: 100%;
+    flex-wrap: wrap;
   }
+  .actions .artifact-select {
+    min-width: 0;
+    max-width: 30vw;
+    text-overflow: ellipsis;
+  }
+  /* === [AI实现] 结束 === */
   .actions button {
     padding: 4px 6px;
     font-size: 11px;

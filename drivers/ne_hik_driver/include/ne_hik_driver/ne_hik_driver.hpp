@@ -11,6 +11,7 @@
 #include <thread>
 
 #include <opencv2/core/mat.hpp>
+#include "ne_vision/utils/ne_device_clock_mapper.hpp" // [AI实现]
 
 namespace ne_vision{
 namespace drivers{
@@ -125,7 +126,12 @@ private:
   std::atomic<bool> stop_requested_{false};
 
   std::atomic<uint64_t> frame_count_{0};
-  // 最近一帧到达的时间1
+  // === [AI实现] 开始 ===
+  NeDeviceClockMapper clock_mapper_;
+  uint64_t tick_freq_hz_ = 0;
+  std::atomic<double> exposure_us_{cfg_.exposure_us};
+  // === [AI实现] 结束 ===
+  // 最近一帧到达的时间
   std::atomic<int64_t> last_frame_ns_{0};
 
   std::atomic<bool> device_lost_{false};

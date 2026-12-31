@@ -62,6 +62,16 @@
 namespace ne_vision
 {
 
+// === [AI实现] 开始 ===
+// 世界系位置与偏航的联合观测协方差，输入角度为弧度、时间为秒。
+// 角速度为零时仅保留 IMU 姿态误差项，两个标准差均为零时保持静态协方差。
+Eigen::Matrix4d ComputeMotionAwareCov(const Eigen::Matrix4d& static_cov_4x4,
+                                     const Eigen::Vector3d& armor_pos_world,
+                                     const Eigen::Vector3d& gimbal_omega_world,
+                                     double imu_angle_std_rad,
+                                     double sync_jitter_s);
+// === [AI实现] 结束 ===
+
 class NeTracker2D final
 {
 
@@ -209,6 +219,10 @@ private:
 
   // 识别误差表征图像点识别的不确定性，不是重投影误差
   double detector_variance_;
+  // === [AI实现] 开始 ===
+  double imu_angle_std_rad_;
+  double sync_jitter_s_;
+  // === [AI实现] 结束 ===
 
   std::chrono::steady_clock::time_point last_cap_stamp_;
 };

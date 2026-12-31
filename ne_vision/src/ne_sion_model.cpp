@@ -41,10 +41,10 @@
 #include "ne_vision/ballistic_compensation/ballistic_slove.hpp"
 
 #include "ne_vision/ne_channals.hpp"
-#include <Eigen/src/Core/Matrix.h>
+#include <Eigen/Cholesky>
+#include <algorithm>
+#include <cmath>
 #include <vector>
-
-#define _I(exp) (decltype(exp)::Identity())
 
 namespace ne_vision
 {
@@ -77,7 +77,8 @@ bool NeSionAimPredictor::Init()
     }
     else
     {
-      NV_WARN("Aim predictor has no IMU frames since cap_stamp; using current state and latest available IMU");
+      NV_WARN("Aim predictor has no IMU frames since cap_stamp; using current "
+              "state and latest available IMU");
     }
     // 状态仍位于 cap_stamp，避免后续重复预测旧 IMU 到拍摄时刻的时间。
     imu_data.receive_stamp = cap_stamp;
@@ -100,10 +101,10 @@ bool NeSionAimPredictor::Init()
     if (dt_step <= 0.0)
       continue;
 
-    // 提取加速度并积分状态
-    Eigen::Vector2d a_step;
-    a_step.x() = imu.acc.x();
-    a_step.y() = imu.acc.y();
+    // === [AI实现] 开始 ===
+    // 当前不使用自车加速度；串口透传的原始 IMU 比力含重力且在机体系，显式置零防止污染积分。
+    const Eigen::Vector2d a_step = Eigen::Vector2d::Zero();
+    // === [AI实现] 结束 ===
 
     NeSionState_t x_pred_step;
     NeSionModel::predictState(dt_step, state_, a_step, x_pred_step);
@@ -132,9 +133,11 @@ void NeSionAimPredictor::Predict(double                         dt,
             "Aim predictor must be initialized before prediction!");
 
   // 1. 预测一段时间
-  NeSionState_t   x_pred;
-  Eigen::Vector2d a;
-  a << imu_data.acc.x(), imu_data.acc.y();
+  NeSionState_t x_pred;
+  // === [AI实现] 开始 ===
+  // 当前不使用加速度输入，显式置零避免原始 IMU 比力污染预测。
+  const Eigen::Vector2d a = Eigen::Vector2d::Zero();
+  // === [AI实现] 结束 ===
 
   NeSionModel::predictState(dt, state_, a, x_pred);
 
@@ -150,8 +153,8 @@ void NeSionAimPredictor::Predict(double                         dt,
   //   Eigen::Vector3d armor_vel;
   //   NeSionModel::h(i, x_pred, armor_pos, armor_vel);
   //   double armor_yaw = armor_pos(3);
-  //   double yaw_diff = std::abs(math::WrapToPi(armor_yaw - gimbal_yaw + M_PI));
-  //   if (yaw_diff < min_yaw_diff)
+  //   double yaw_diff = std::abs(math::WrapToPi(armor_yaw - gimbal_yaw +
+  //   M_PI)); if (yaw_diff < min_yaw_diff)
   //   {
   //     min_yaw_diff = yaw_diff;
   //     target_position = armor_pos.head<3>();
@@ -174,7 +177,8 @@ void NeSionAimPredictor::Predict(double                         dt,
     Eigen::Vector3d armor_vel;
     NeSionModel::h(i, x_pred, armor_pos, armor_vel);
     double armor_yaw = armor_pos(3);
-    double yaw_diff = std::abs(math::WrapToPi(armor_yaw - center_to_origin_yaw));
+    double yaw_diff =
+        std::abs(math::WrapToPi(armor_yaw - center_to_origin_yaw));
     if (yaw_diff < min_yaw_diff)
     {
       min_yaw_diff = yaw_diff;
@@ -194,41 +198,215 @@ NeSionModel::NeSionModel(const interfaces::NeArmors3D_t& init_armors)
   initializeModel(init_armors, models_);
 }
 
-void NeSionModel::Predict(const interfaces::NeImuData_t& imu_data,
-                          const double                   dt)
+// === [AI实现] 开始 ===
+// [AI实现] 冷启动期间三个假设独立传播，确认后才进行模式交互。
+void NeSionModel::Predict(const interfaces::NeImuData_t& imu_data, double dt)
 {
-  // 1. 计算加速度
-  AccDate_t a;
-  a.x() = imu_data.acc.x();
-  a.y() = imu_data.acc.y();
-
-  // 2. 根据当前是否已经选定模型来决定是对单个模型进行预测还是对所有模型进行预测
-  if (current_model_idx_ < 0)
-    for (auto& model : models_)
-      predictAndUpdateOnce(imu_data, dt, a, model);
-  else
-    predictAndUpdateOnce(imu_data, dt, a, models_.at(current_model_idx_));
+  if (!initialized_ || !std::isfinite(dt) || dt <= 0)
+    return;
+  if (phase_ == FilterPhase::IMM_TRACKING)
+    mix(dt);
+  // === [AI实现] 开始 ===
+  // 当前不使用加速度输入，显式置零避免原始 IMU 比力污染预测。
+  const AccDate_t zero_acc = AccDate_t::Zero();
+  for (auto& model : models_)
+    predictAndUpdateOnce(imu_data, dt, zero_acc, model);
+  // === [AI实现] 结束 ===
+  fused_state_ = meanState(mode_probs_);
 }
 
+// [AI实现] 无惯性输入的离线预测。
+void NeSionModel::Predict(double dt)
+{
+  interfaces::NeImuData_t imu{};
+  imu.acc.setZero();
+  Predict(imu, dt);
+}
+
+// [AI实现] 以第一个名义状态为参考求欧氏均值，偏航单独取圆均值。
+NeSionState_t NeSionModel::meanState(const Weights& weights) const
+{
+  const auto& ref = models_[0].esikf_data.x;
+  ErrorState_t dx = ErrorState_t::Zero();
+  double sine = 0, cosine = 0;
+  for (size_t i = 0; i < models_.size(); ++i)
+  {
+    const auto& x = models_[i].esikf_data.x;
+    dx += weights[i] * (x - ref);
+    sine += weights[i] * std::sin(x.yaw);
+    cosine += weights[i] * std::cos(x.yaw);
+  }
+  auto result = ref + dx;
+  result.yaw = std::atan2(sine, cosine);
+  return result;
+}
+
+// [AI实现] 所有条件均值、协方差必须从同一份上帧后验计算。
+void NeSionModel::mix(double dt)
+{
+  const double stay = std::clamp(std::exp(-dt / 0.2), 0.7, 0.99);
+  Weights prediction{};
+  std::array<NeSionState_t, 3> states;
+  std::array<ErrorStateMat_t, 3> covs;
+  for (size_t j = 0; j < models_.size(); ++j)
+  {
+    Weights weights{};
+    for (size_t i = 0; i < models_.size(); ++i)
+    {
+      weights[i] = mode_probs_[i] * (i == j ? stay : (1 - stay) / 2);
+      prediction[j] += weights[i];
+    }
+    for (double& w : weights)
+      w /= prediction[j];
+    states[j] = meanState(weights);
+    covs[j].setZero();
+    for (size_t i = 0; i < models_.size(); ++i)
+    {
+      const auto& data = models_[i].esikf_data;
+      const auto dx = data.x - states[j];
+      covs[j] += weights[i] * (data.eP + dx * dx.transpose());
+    }
+  }
+  for (size_t j = 0; j < models_.size(); ++j)
+  {
+    auto& data = models_[j].esikf_data;
+    data.x = states[j];
+    data.eP = 0.5 * (covs[j] + covs[j].transpose());
+  }
+  mode_probs_ = prediction;
+}
+
+// [AI实现] 三个模式共用静态方差，每帧只更新一次。
+void NeSionModel::updateStaticVariance(const Armor& armor)
+{
+  const double z = armor.static_z_var > 0 ? armor.static_z_var : armor.cov(2, 2);
+  const double rad = armor.static_rad_var > 0
+                         ? armor.static_rad_var : armor.RadialVariance(armor.cov);
+  if (std::isfinite(z) && z > 0)
+    ema_static_z_var_ += 0.1 * (std::clamp(z, 1e-6, 1e-2) - ema_static_z_var_);
+  if (std::isfinite(rad) && rad > 0)
+    ema_static_rad_var_ += 0.1 * (std::clamp(rad, 1e-7, 0.25) - ema_static_rad_var_);
+}
+
+// [AI实现] 仅在存在共同匹配时比较名义似然，避免缺测模式获得虚假优势。
+void NeSionModel::updateProbabilities()
+{
+  // 全部硬拒绝时保留预测概率，避免异常帧仅通过概率重分配改变融合状态。
+  if (std::all_of(models_.begin(), models_.end(),
+                  [](const auto& m) { return m.matched; }) &&
+      std::any_of(models_.begin(), models_.end(),
+                  [](const auto& m) { return m.divergence_count == 0; }))
+  {
+    for (size_t i = 0; i < models_.size(); ++i)
+      mode_probs_[i] = std::log(mode_probs_[i]) + models_[i].log_likelihood;
+    const double peak = *std::max_element(mode_probs_.begin(), mode_probs_.end());
+    double sum = 0;
+    for (double& w : mode_probs_)
+    {
+      w = std::exp(w - peak);
+      sum += w;
+    }
+    for (double& w : mode_probs_)
+      w /= sum;
+  }
+  double total = 0;
+  for (double& w : mode_probs_)
+  {
+    w = std::max(w, 0.01);
+    total += w;
+  }
+  for (double& w : mode_probs_)
+    w /= total;
+}
+
+// [AI实现] 冷启动只比较有有效观测、未发散的假设。
+void NeSionModel::selectHypothesis()
+{
+  size_t best = models_.size();
+  bool ready = false;
+  for (size_t i = 0; i < models_.size(); ++i)
+  {
+    const auto& m = models_[i];
+    if (!m.update_count || m.is_diverged || m.divergence_count)
+      continue;
+    ready |= m.update_count >= static_cast<size_t>(params_.init_max_count_value);
+    if (best == models_.size() || m.cumulative_cost < models_[best].cumulative_cost)
+      best = i;
+  }
+  if (best == models_.size())
+    return;
+  mode_probs_ = {};
+  mode_probs_[best] = 1;
+  if (!ready)
+    return;
+
+  const auto winner = models_[best];
+  for (size_t j = 0; j < models_.size(); ++j)
+  {
+    auto& m = models_[j];
+    m = winner;
+    m.current_var_a = params_.mode_a[j];
+    m.current_var_beta = params_.mode_beta[j];
+    m.is_diverged = false;
+    m.divergence_count = 0;
+  }
+  phase_ = FilterPhase::IMM_TRACKING;
+  mode_probs_ = {0.5, 0.25, 0.25};
+}
+
+// [AI实现] 非有限结果及越界状态不能进入下一次混合。
+bool NeSionModel::outsideBounds(const NeSionState_t& x) const
+{
+  return !(x - NeSionState_t{}).allFinite() ||
+         std::abs(x.omega) >= params_.max_omega ||
+         x.R1 < params_.min_R || x.R1 > params_.max_R ||
+         x.R2 < params_.min_R || x.R2 > params_.max_R;
+}
+
+// [AI实现] 未观测到标记时只保留预测，无须累计拒绝次数。
 void NeSionModel::Update(const interfaces::NeArmors3D_t& armors)
 {
-  // 根据当前是否已经选定模型来决定是对单个模型进行更新还是对所有模型进行更新
-  if (current_model_idx_ < 0)
-    for (auto& model : models_)
-      updateOnce(armors, model, false); // 多模型评估模式，锁死半径
-  else
-    updateOnce(armors, models_.at(current_model_idx_), true);
-
-  // 看看是否达到了多模型转单模型的条件
-  checkMultipleModel(models_);
-
-  // 如果发散了就重置
-  if (current_model_idx_ >= 0 && models_.at(current_model_idx_).is_diverged)
+  motion_cov_std_ = 0;
+  if (armors.armors.empty())
+    return;
+  if (!initialized_)
   {
-    // NV_WARN("Model {} is diverged! Reinitializing...", current_model_idx_);
     initializeModel(armors, models_);
+    return;
   }
+  const auto& armor = *std::min_element(
+      armors.armors.begin(), armors.armors.end(), [](const auto& a, const auto& b) {
+        return a.t.squaredNorm() < b.t.squaredNorm();
+      });
+  motion_cov_std_ = armor.motion_cov_std;
+  updateStaticVariance(armor);
+  const bool tracking = phase_ == FilterPhase::IMM_TRACKING;
+  const bool lock = !tracking || std::abs(fused_state_.omega) < params_.omega_dead_band;
+  for (auto& m : models_)
+  {
+    m.matched = false;
+    if (!m.is_diverged)
+      updateOnce(armor, m, lock);
+    m.is_diverged = outsideBounds(m.esikf_data.x) || !m.esikf_data.eP.allFinite() ||
+                    m.divergence_count >= params_.max_divergence_count;
+  }
+  const auto failed = [](const auto& m) { return m.is_diverged; };
+  if ((tracking && std::any_of(models_.begin(), models_.end(), failed)) ||
+      std::all_of(models_.begin(), models_.end(), failed))
+  {
+    initializeModel(armors, models_);
+    return;
+  }
+  if (tracking)
+    updateProbabilities();
+  else
+    selectHypothesis();
+  fused_state_ = meanState(mode_probs_);
+  last_nis_ = 0;
+  for (size_t i = 0; i < models_.size(); ++i)
+    last_nis_ += mode_probs_[i] * models_[i].last_nis;
 }
+// === [AI实现] 结束 ===
 
 /* === 统合函数区 === */
 
@@ -241,27 +419,51 @@ void NeSionModel::initializeModel(const interfaces::NeArmors3D_t& init_armors,
     return;
   }
 
-  // 填写状态相同部分
-  models.at(0).esikf_data.x.p.x() = init_armors.armors[0].t.x();
-  models.at(0).esikf_data.x.p.y() = init_armors.armors[0].t.y();
-  models.at(0).esikf_data.x.yaw = math::WrapToPi(init_armors.armors[0].yaw);
-  models.at(0).esikf_data.x.v.x() = 0;
-  models.at(0).esikf_data.x.v.y() = 0;
-  models.at(0).esikf_data.x.R1 = params_.init_R;
-  models.at(0).esikf_data.x.R2 = params_.init_R;
-  models.at(0).esikf_data.x.z1 = init_armors.armors[0].t.z();
-  models.at(0).esikf_data.x.z2 = init_armors.armors[0].t.z();
-  models.at(0).current_var_a = std::sqrt(params_.var_a_min * params_.var_a_max);
-  models.at(0).var_a_base = models.at(0).current_var_a;
-  models.at(0).current_var_beta =
-      std::sqrt(params_.var_beta_min * params_.var_beta_max);
-  models.at(0).var_beta_base = models.at(0).current_var_beta;
-  models.at(0).divergence_count = 0;
-  models.at(0).last_nis = 0;
-  models.at(0).last_dis = 0;
+  models = {}; // [AI实现] 清空上一次跟踪的计数和模式噪声
+  // 由第0块装甲板反推车中心，提供输值
+  const auto&  armor = init_armors.armors[0];
+  const double init_yaw = math::WrapToPi(armor.yaw);
+  auto&        x = models.at(0).esikf_data.x;
+  x.p.x() = armor.t.x() - params_.init_R * std::cos(init_yaw);
+  x.p.y() = armor.t.y() - params_.init_R * std::sin(init_yaw);
+  x.yaw = init_yaw;
+  x.v.setZero();
+  x.R1 = x.R2 = params_.init_R;
+  x.z1 = x.z2 = armor.t.z();
 
-  // 初始化相同的协方差
-  models.at(0).esikf_data.eP = ErrorStateMat_t::Identity() * 1e-3;
+  // === [AI实现] 开始 ===
+  phase_ = FilterPhase::INIT_MULTI_HYPOTHESIS;
+  mode_probs_ = {1, 0, 0};
+  ema_static_z_var_ = 1e-4;
+  ema_static_rad_var_ = 2e-2;
+  last_nis_ = 0;
+  motion_cov_std_ = armor.motion_cov_std;
+  updateStaticVariance(armor);
+  initialized_ = true;
+  // === [AI实现] 结束 ===
+
+  // 设置初始噪声，按照噪声范围的最大值设置
+  // 首帧只观测到一块装甲板，车中心还需计入初始半径的不确定性。
+  const double r_sigma =
+      std::clamp(0.5 * std::max(params_.max_R - params_.init_R,
+                                params_.init_R - params_.min_R),
+                 0.05,
+                 0.10);
+  const double r_var = r_sigma * r_sigma;
+  const auto&  cov = armor.cov;
+  auto&        eP = models.at(0).esikf_data.eP;
+  eP.setZero();
+  eP(P_X_IDX, P_X_IDX) =
+      std::max(0.06 * 0.06, cov(MEASURE_X_IDX, MEASURE_X_IDX)) + r_var;
+  eP(P_Y_IDX, P_Y_IDX) =
+      std::max(0.06 * 0.06, cov(MEASURE_Y_IDX, MEASURE_Y_IDX)) + r_var;
+  eP(DP_X_IDX, DP_X_IDX) = eP(DP_Y_IDX, DP_Y_IDX) = 2.5 * 2.5;
+  eP(YAW_IDX, YAW_IDX) =
+      std::max(0.15 * 0.15, cov(MEASURE_YAW_IDX, MEASURE_YAW_IDX));
+  eP(OMEGA_IDX, OMEGA_IDX) = std::pow(std::max(5.0, params_.init_omega), 2);
+  eP(Z1_IDX, Z1_IDX) = std::max(0.06 * 0.06, cov(MEASURE_Z_IDX, MEASURE_Z_IDX));
+  eP(Z2_IDX, Z2_IDX) = 0.10 * 0.10;
+  eP(R1_IDX, R1_IDX) = eP(R2_IDX, R2_IDX) = r_var;
 
   // 初始化评估信息
   models.at(0).cumulative_cost = 0;
@@ -274,7 +476,11 @@ void NeSionModel::initializeModel(const interfaces::NeArmors3D_t& init_armors,
   models.at(1).esikf_data.x.omega = params_.init_omega;
   models.at(2).esikf_data.x.omega = -params_.init_omega;
 
-  current_model_idx_ = -1; // 重置为未选定状态
+  // === [AI实现] 开始 ===
+  for (auto& m : models)
+    m.esikf_data.x_pred = m.esikf_data.x;
+  fused_state_ = x;
+  // === [AI实现] 结束 ===
 }
 
 // 针对特定的status进行一次预测更新
@@ -295,218 +501,104 @@ void NeSionModel::predictAndUpdateOnce(const interfaces::NeImuData_t& imu_data,
   computeQ(dt, model.current_var_a, model.current_var_beta, Q);
   computeF(dt, F);
   eP = F * eP * F.transpose() + Q;
+
+  // 同步提交预测，后续无有效观测时仍保留本帧状态。
+  x = x_pred;
 }
 
-// 针对特定的模型，给定一组装甲板数据，更新一次状态
-void NeSionModel::updateOnce(const interfaces::NeArmors3D_t& armors,
-                             ModelStatus_t&                  model,
-                             bool                            model_is_only_one)
+// === [AI实现] 开始 ===
+// [AI实现] 匹配和模式似然始终使用原始观测噪声，只有更新增益与 Joseph 项降权。
+void NeSionModel::updateOnce(const Armor& armor, ModelStatus_t& model,
+                             bool lock_radius)
 {
   auto& x = model.esikf_data.x;
   auto& x_pred = model.esikf_data.x_pred;
   auto& eP = model.esikf_data.eP;
+  x_pred = x;
+  Measurement_t z;
+  z << armor.t, math::WrapToPi(armor.yaw);
+  NePeriodicNumber_t matched_id;
+  double cost, nis;
+  if (!matchID(armor, z, x_pred, eP, matched_id, cost, nis))
+    return;
 
-  auto update_one = [&](const interfaces::NeArmors3D_t::Armor3D_t& armor) {
-    // 1. 处理观测值和观测协方差
-    Measurement_t z;
-    z(MEASURE_X_IDX) = armor.t.x();
-    z(MEASURE_Y_IDX) = armor.t.y();
-    z(MEASURE_Z_IDX) = armor.t.z();
-    z(MEASURE_YAW_IDX) = math::WrapToPi(armor.yaw);
-    auto& R = armor.cov;
-
-    // 2. 处理ID，判断属于车的哪个装甲板
-    NePeriodicNumber_t matched_id;
-    double             cost; // 对数似然代价
-    double             nis;  // NIS值
-    if (!matchID(armor, z, x_pred, eP, matched_id, cost, nis))
-    {
-      // 如果没有成功匹配就放弃本轮更新
-      return;
-    }
-
-    // 3. 发散检测和自适应Q
-    adaptiveQAndDivergenceCheck(model, nis);
-
-    // 记录debug信息
-    model.last_nis = nis;
-    model.last_dis = std::sqrt(z(MEASURE_X_IDX) * z(MEASURE_X_IDX) +
-                               z(MEASURE_Y_IDX) * z(MEASURE_Y_IDX) +
-                               z(MEASURE_Z_IDX) * z(MEASURE_Z_IDX));
-
-    // 4. 计算累计代价，用于进行多模型评估，低通滤波累计
-    if (model.update_count == 0)
-      model.cumulative_cost = cost;
-    else
-      model.cumulative_cost =
-          params_.init_alpha * model.cumulative_cost +
-          (1 - params_.init_alpha) * cost; // 低通滤波累计代价
-    model.update_count++;
-
-    // 5. 迭代更新
-    HJac_t H;
-    K_t    K;
-    auto   x_pred_start = x_pred; // 最初的先验
-    for (size_t iter = 0; iter < params_.max_iter; ++iter)
-    {
-      // 1 计算测量预测值
-      Measurement_t z_pred;
-      h(matched_id, x_pred, z_pred);
-
-      // 2 计算测量残差
-      Measurement_t r = z - z_pred;
-      r(MEASURE_YAW_IDX) = math::WrapToPi(r(MEASURE_YAW_IDX));
-
-      // 3 计算测量雅克比
-      computeH(matched_id, x_pred, H);
-
-      // 4 计算卡尔曼增益
-      // 相比于文档，这里使用的是其等价形式，可以推出来。这里计算速度更快
-      auto S = H * eP * H.transpose() + R;  // 预测测量协方差
-      K = eP * H.transpose() * S.inverse(); // 卡尔曼增益
-
-      // 5 更新名义状态
-      ErrorState_t ex = K * r - (_I(K * H) - K * H) *
-                                    (x_pred - x_pred_start); // 误差状态更新量
-
-      // 6. 角速度死区处理，如果角速度很小，就不更新半径
-      //    前如果是多假设观测，则需要锁死半径
-      // TODO: 这里考虑优化
-      if (std::abs(x_pred.omega) < params_.omega_dead_band ||
-          !model_is_only_one)
-      {
-        ex(R1_IDX) = 0;
-        ex(R2_IDX) = 0;
-      }
-      x_pred += ex; // 更新名义状态
-
-      if (ex.norm() < params_.epsilon)
-      {
-        // 如果更新量足够小就认为收敛了，提前退出迭代
-        break;
-      }
-    }
-
-    // 4. 更新状态和协方差
-    x = x_pred;
-    eP = (_I(K * H) - K * H) * eP;
-
-    // nv_rec_g().log("car_yaw", rerun::Scalars(_x.yaw));
-    // nv_rec_g().log("car_R1", rerun::Scalars(_x.R1));
-    // nv_rec_g().log("car_R2", rerun::Scalars(_x.R2));
-  };
-
-  if (armors.armors.empty())
+  model.matched = true;
+  model.last_nis = nis;
+  model.log_likelihood = -0.5 * cost;
+  if (nis >= 45.)
   {
-    // 没有观测到装甲板，直接更新协方差
+    ++model.divergence_count;
     return;
   }
-  else if (armors.armors.size() == 1)
+  model.divergence_count = 0;
+  const MeasurementNoiseCov_t R = std::max(1., nis / 9.5) * armor.cov;
+  if (phase_ == FilterPhase::INIT_MULTI_HYPOTHESIS)
   {
-    // 观测到一个装甲板
-    auto& armor = armors.armors[0];
-
-    update_one(armor);
+    model.cumulative_cost = model.update_count == 0 ? cost :
+        params_.init_alpha * model.cumulative_cost + (1 - params_.init_alpha) * cost;
+    ++model.update_count;
   }
-  else if (armors.armors.size() == 2)
-  {
-    // 观测到两个装甲板
 
-    // 选择最近的丢到上面那个去
-    auto&  armor1 = armors.armors[0];
-    auto&  armor2 = armors.armors[1];
-    double dist1 = armor1.t.norm();
-    double dist2 = armor2.t.norm();
-    auto&  selected_armor = dist1 < dist2 ? armor1 : armor2;
-    update_one(selected_armor);
-  }
-  else
+  // 迭代更新
+  HJac_t H;
+  K_t    K;
+  auto   x_pred_start = x_pred; // 最初的先验
+  for (size_t iter = 0; iter < params_.max_iter; ++iter)
   {
-    // 你不对劲
-    NV_WARN("Unexpected number of armors observed: {}", armors.armors.size());
-    return;
-  }
-}
+    // 1 计算测量预测值
+    Measurement_t z_pred;
+    h(matched_id, x_pred, z_pred);
 
-// 判断当前应该跟踪多个模型还是模型，应该跟踪哪一个
-void NeSionModel::checkMultipleModel(const Models_t& models)
-{
-  if (current_model_idx_ < 0)
-  {
-    // 1. 检查有效帧数是否达标 -> 至少有一个模型的更新帧数达标了
-    if (std::none_of(
-            models.begin(), models.end(), [&](const ModelStatus_t& model) {
-              return model.update_count >= params_.init_max_count_value;
-            }))
+    // 2 计算测量残差
+    Measurement_t r = z - z_pred;
+    r(MEASURE_YAW_IDX) = math::WrapToPi(r(MEASURE_YAW_IDX));
+
+    // 3 计算测量雅克比
+    computeH(matched_id, x_pred, H);
+
+    // 低角速度死区处理
+    if (lock_radius)
     {
-      // 如果没有任何一个模型的更新帧数达标，就继续保持多模型状态
-      return;
+      H.col(R1_IDX).setZero();
+      H.col(R2_IDX).setZero();
     }
 
-    // TODO: 这里有一个安全隐患：就是如果观测很差很差，导致完全没有任何有效观测
-    //       有可能寄掉
+    // 4. 计算卡尔曼增益
+    const K_t                   PHt = eP * H.transpose();
+    const MeasurementNoiseCov_t S = H * PHt + R;
+    K = S.ldlt().solve(PHt.transpose()).transpose();
+    if (lock_radius)
+    {
+      // 重新锁定时仍可能有交叉协方差，不直接用K更新半径。
+      K.row(R1_IDX).setZero();
+      K.row(R2_IDX).setZero();
+    }
 
-    // 2. 提取并排序
-    std::vector<std::pair<double, int>> cost_ranking = {
-        {models.at(0).cumulative_cost, 0},
-        {models.at(1).cumulative_cost, 1},
-        {models.at(2).cumulative_cost, 2},
-    };
-    std::sort(cost_ranking.begin(), cost_ranking.end());
+    // 5. 更新名义状态
+    ErrorState_t ex = K * r - (ErrorStateMat_t::Identity() - K * H) *
+                                  (x_pred - x_pred_start);
+    if (lock_radius)
+    {
+      ex(R1_IDX) = 0;
+      ex(R2_IDX) = 0;
+    }
+    x_pred += ex; // 更新名义状态
 
-    int best_idx = cost_ranking.at(0).second;
-
-    current_model_idx_ = best_idx;
-
-    NV_DEBUG("Model {}, M1{} M2{} M3{}",
-             best_idx,
-             cost_ranking.at(0).first,
-             cost_ranking.at(1).first,
-             cost_ranking.at(2).first);
-  }
-}
-
-// 发散返回True
-void NeSionModel::adaptiveQAndDivergenceCheck(ModelStatus_t& model, double nis)
-{
-
-  // 硬性条件发散检测
-  if (model.esikf_data.x.omega >= params_.max_omega ||
-      model.esikf_data.x.omega <= -params_.max_omega ||
-      model.esikf_data.x.R1 >= params_.max_R ||
-      model.esikf_data.x.R2 >= params_.max_R ||
-      model.esikf_data.x.R1 <= params_.min_R ||
-      model.esikf_data.x.R2 <= params_.min_R)
-    model.divergence_count++;
-  else
-    model.divergence_count = 0;
-
-  if (model.divergence_count > params_.max_divergence_count)
-  {
-    model.is_diverged = true;
-    return;
+    if (ex.norm() < params_.epsilon)
+    {
+      // 如果更新量足够小就认为收敛了，提前退出迭代
+      break;
+    }
   }
 
-  // 自适应Q调节
-  double scale_factor = nis / 4.0;
-
-  // 计算目标协方差
-  double target_var_a = model.var_a_base * scale_factor;
-  double target_var_beta = model.var_beta_base * scale_factor;
-
-  // 限制在合理范围内
-  target_var_a = std::clamp(target_var_a, params_.var_a_min, params_.var_a_max);
-  target_var_beta =
-      std::clamp(target_var_beta, params_.var_beta_min, params_.var_beta_max);
-
-  // 平滑调整当前协方差
-  model.current_var_a +=
-      params_.q_scale_rate * (target_var_a - model.current_var_a);
-  model.current_var_beta +=
-      params_.q_scale_rate * (target_var_beta - model.current_var_beta);
-
-  model.is_diverged = false;
+  // 6. 使用最后一次迭代的增益做 Joseph 更新，消除舍入引入的不对称。
+  //    Joseph 形式比标准简化 KF 更新形式更稳定，且具有一些数学优势。
+  x = x_pred;
+  const ErrorStateMat_t I_KH = ErrorStateMat_t::Identity() - K * H;
+  eP = I_KH * eP * I_KH.transpose() + K * R * K.transpose();
+  eP = (0.5 * (eP + eP.transpose())).eval();
 }
+// === [AI实现] 结束 ===
 
 /* === 工具函数区 === */
 
@@ -544,66 +636,37 @@ void NeSionModel::computeQ(double           dt,
                            double           var_beta,
                            ErrorStateMat_t& Q)
 {
-  // 整体结构
-  //     [ Q_trans (4x4) |       0       |       0         ]
-  // Q = [       0       |  Q_rot (2x2)  |       0         ]
-  //     [       0       |       0       |  Q_static(4x4)  ]
-  //
-  // ---------------------------------------------------------
-  // 1. 平移部分 Q_trans (CV模型, 离散化白噪声加速度)
-  // 状态: [p_x, p_y, v_x, v_y]^T
-  //           [ 1/4*dt^4      0      1/2*dt^3      0      ]
-  // Q_trans = [     0     1/4*dt^4      0      1/2*dt^3   ] * var_a
-  //           [ 1/2*dt^3      0        dt^2        0      ]
-  //           [     0     1/2*dt^3      0        dt^2     ]
-  // * ---------------------------------------------------------
-  // 2. 旋转部分 Q_rot (CV模型, 离散化白噪声角加速度)
-  // 状态: [yaw, omega]^T
-  //         [ 1/4*dt^4  1/2*dt^3 ]
-  // Q_rot = [                    ] * var_beta
-  //         [ 1/2*dt^3    dt^2   ]
-  //
-  // ---------------------------------------------------------
-  // 3. 静态参数部分 Q_static (随机游走模型 Random Walk)
-  // 状态: [z1, z2, R1, R2]^T
-  //            [ var_z*dt      0          0          0      ]
-  //            [     0      var_z*dt      0          0      ]
-  // Q_static = [     0         0       var_R*dt      0      ]
-  //            [     0         0          0      var_R*dt   ]
-  //
-  // dt 距离上一次预测的时间间隔
-  // Q  输出的 10x10 过程噪声协方差矩阵
-
   Q.setZero();
+  if (dt <= 0.0)
+    return;
 
-  // 提前计算 dt 的高次幂以减少重复计算
-  double dt2 = dt * dt;
-  double dt3 = dt2 * dt;
-  double dt4 = dt3 * dt;
+  // 连续白噪声加速度模型 (CWNA)。var_a 和 var_beta 为连续噪声谱密度。
+  // 对每组位置和速度，积分得到 q * [[dt³/3, dt²/2], [dt²/2, dt]]。
+  const double dt2 = dt * dt;
+  const double dt3 = dt2 * dt;
 
-  // 1. 平移部分
-  double q_a = var_a;
+  // 1. 平移
   Q.block<2, 2>(P_X_IDX, P_X_IDX) =
-      0.25 * q_a * dt4 * Eigen::Matrix2d::Identity(); // 位置方差
-  Q.block<2, 2>(DP_X_IDX, DP_X_IDX) =
-      q_a * dt2 * Eigen::Matrix2d::Identity(); // 速度方差
+      var_a * dt3 / 3.0 * Eigen::Matrix2d::Identity();
   Q.block<2, 2>(P_X_IDX, DP_X_IDX) =
-      0.5 * q_a * dt3 * Eigen::Matrix2d::Identity(); // Pos-Vel
-  Q.block<2, 2>(DP_X_IDX, P_X_IDX) =
-      0.5 * q_a * dt3 * Eigen::Matrix2d::Identity(); // Vel-Pos
+      0.5 * var_a * dt2 * Eigen::Matrix2d::Identity();
+  Q.block<2, 2>(DP_X_IDX, P_X_IDX) = Q.block<2, 2>(P_X_IDX, DP_X_IDX);
+  Q.block<2, 2>(DP_X_IDX, DP_X_IDX) = var_a * dt * Eigen::Matrix2d::Identity();
 
-  // 2. 旋转部分
-  double q_beta = var_beta;
-  Q(YAW_IDX, YAW_IDX) = 0.25 * q_beta * dt4;  // Yaw方差
-  Q(OMEGA_IDX, OMEGA_IDX) = q_beta * dt2;     // Omega方差
-  Q(YAW_IDX, OMEGA_IDX) = 0.5 * q_beta * dt3; // Yaw-Omega
-  Q(OMEGA_IDX, YAW_IDX) = 0.5 * q_beta * dt3; // Omega-Yaw
+  // 2. 旋转
+  Q(YAW_IDX, YAW_IDX) = var_beta * dt3 / 3.0;
+  Q(YAW_IDX, OMEGA_IDX) = Q(OMEGA_IDX, YAW_IDX) = 0.5 * var_beta * dt2;
+  Q(OMEGA_IDX, OMEGA_IDX) = var_beta * dt;
 
-  // 3. 静态常数部分 (随机游走模型)
-  Q(Z1_IDX, Z1_IDX) = params_.var_z * dt;
-  Q(Z2_IDX, Z2_IDX) = params_.var_z * dt;
-  Q(R1_IDX, R1_IDX) = params_.var_R * dt;
-  Q(R2_IDX, R2_IDX) = params_.var_R * dt;
+  // === [AI实现] 开始 ===
+  // 标量随机游走稳态增益 K 对应的单步过程方差，已包含 dt。
+  auto step = [dt](double tau, double variance) {
+    const double k = std::clamp(1. - std::exp(-dt / tau), 1e-6, 0.99);
+    return k * k / (1. - k) * variance;
+  };
+  Q(Z1_IDX, Z1_IDX) = Q(Z2_IDX, Z2_IDX) = step(params_.tau_z, ema_static_z_var_);
+  Q(R1_IDX, R1_IDX) = Q(R2_IDX, R2_IDX) = step(params_.tau_R, ema_static_rad_var_);
+  // === [AI实现] 结束 ===
 }
 
 // 计算预测雅克比
@@ -655,10 +718,10 @@ void NeSionModel::computeH(const NePeriodicNumber_t id,
   H = HJac_t::Zero();
 
   // 1. 根据不同装甲板编号提取对应的参数和索引
-  double yaw_offset = -id * M_PI / 2.0;           // 根据ID计算yaw偏移
-  int    r_idx = (id % 2 == 0) ? R1_IDX : R2_IDX; // 根据ID选择R1或R2的索引
-  int    z_idx = (id % 2 == 0) ? Z1_IDX : Z2_IDX; // 根据ID选择z1或z2的索引
-  double R = (id % 2 == 0) ? x.R1 : x.R2;         // 根据ID选择R1或R2的值
+  double yaw_offset = -id * M_PI / 2.0;        // 根据ID计算yaw偏移
+  int r_idx = (id % 2 == 0) ? R1_IDX : R2_IDX; // 根据ID选择R1或R2的索引
+  int z_idx = (id % 2 == 0) ? Z1_IDX : Z2_IDX; // 根据ID选择z1或z2的索引
+  double R = (id % 2 == 0) ? x.R1 : x.R2;      // 根据ID选择R1或R2的值
 
   // 2. 提前计算三角函数
   double theta_total = x.yaw + yaw_offset;
@@ -715,16 +778,15 @@ bool NeSionModel::matchID(const interfaces::NeArmors3D_t::Armor3D_t& armor,
     computeH(id, x_pred, H);
     Eigen::Matrix4d S = H * eP * H.transpose() + R;
 
-    // 4. 计算马氏距离
-    double mahalanobis_distance =
-        residual.transpose() * S.llt().solve(residual);
-
-    // 5. 输出S的行列式（用于外部逻辑用来决定该模型是否可靠）
-    tmp_cost = S.determinant();
-    tmp_cost = tmp_cost > 0 ? std::log(tmp_cost) : 0.0;
-    tmp_cost += mahalanobis_distance;
-
-    return mahalanobis_distance;
+    // === [AI实现] 开始 ===
+    // 同一次分解计算 NIS 和对数行列式，跳过非正定的新息协方差。
+    const Eigen::LLT<Eigen::Matrix4d> llt(S);
+    if (llt.info() != Eigen::Success)
+      return std::numeric_limits<double>::infinity();
+    const double nis_value = residual.dot(llt.solve(residual));
+    tmp_cost = nis_value + 2 * llt.matrixLLT().diagonal().array().log().sum();
+    return std::isfinite(tmp_cost) ? nis_value : std::numeric_limits<double>::infinity();
+    // === [AI实现] 结束 ===
   };
 
   double min_mahalanobis_distance = std::numeric_limits<double>::max();
@@ -741,11 +803,6 @@ bool NeSionModel::matchID(const interfaces::NeArmors3D_t::Armor3D_t& armor,
       continue;
 
     double distance = compute_mahalanobis_distance(id, cost);
-    // NV_INFO("Armor candidate ID={}, Mahalanobis distance squared={}", id,
-    //         distance);
-    // TODO: 这里加入阈值判断
-    // if (distance >= 500)
-    //   continue;
     if (distance < min_mahalanobis_distance)
     {
       min_mahalanobis_distance = distance;

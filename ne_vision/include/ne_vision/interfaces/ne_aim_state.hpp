@@ -40,7 +40,7 @@
 #include <vector>
 #include <memory>
 
-#include "Eigen/src/Core/Matrix.h"
+#include <Eigen/Core> // [AI实现] 使用公开头文件，消除包含次序依赖
 
 #include "types/ne_aim_predictor.hpp"
 #include "ne_vision/interfaces/ne_imu_data.hpp"
@@ -52,6 +52,12 @@ namespace interfaces
 struct NeAimState_t
 {
   std::chrono::steady_clock::time_point cap_stamp; // 拍摄时间 用于对齐
+
+  // === [AI实现] 开始 ===
+  // 同步器越界时会返回端点，只有拍摄时刻的样本才能用于图像叠加。
+  NeImuData_t cap_imu_data{};
+  bool        has_cap_imu = false;
+  // === [AI实现] 结束 ===
 
   // 是否有目标，用来判断
   bool has_target = false;
@@ -71,6 +77,12 @@ struct NeAimState_t
     double                       model_dis;   // 目标距离
     double                       model_yaw;   // 模型yaw
     double                       model_omega; // 模型角速度
+    // === [AI实现] 开始 ===
+    int imm_phase = 0;
+    double imm_mu0 = 0, imm_mu1 = 0, imm_mu2 = 0;
+    double model_nis = 0;
+    double motion_cov_std = 0;
+    // === [AI实现] 结束 ===
   } debug;
 };
 } // namespace interfaces

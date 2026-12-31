@@ -288,17 +288,35 @@ void NeWebDebug::Frame(Stamp stamp, const std::vector<unsigned char>& jpeg)
              stamp,
              {reinterpret_cast<const char*>(jpeg.data()), jpeg.size()}));
 }
-void NeWebDebug::Collect()
+// === [AI实现] 开始 ===
+std::optional<NeWebDebug::Stamp> NeWebDebug::Collect()
 {
   if (!sender_ || !sender_->connected)
-    return;
+    return std::nullopt;
+  // === [AI实现] 结束 ===
   auto& s = *sender_;
   if (s.reset.exchange(false))
     s.last.clear();
   using namespace interfaces;
+  // === [AI实现] 开始 ===
+  // 同一次读取固定规划快照。相机、跟踪和规划各自异步，禁止拼接相邻帧。
+  NeGimbalControlRef_t p;
+  NeAimState_t c;
+  const bool control = NV_CHANNELS.gimbal_control_ref_sPtr()->Receive(p);
+  const auto same_frame = [&](const auto& msg) {
+    return msg.cap_stamp == p.cap_stamp;
+  };
+  const auto latest = NV_CHANNELS.frame_input_sPtr()->GetNewestStamp();
+  const bool paired = control && latest && *latest >= p.cap_stamp &&
+                      *latest - p.cap_stamp <= 200ms &&
+                      NV_CHANNELS.aim_state_sPtr()->Find(c, same_frame);
+  const bool have_aim = paired || NV_CHANNELS.aim_state_sPtr()->Receive(c);
+  const auto read = [&](const auto& channel, auto& msg) {
+    return paired ? channel->Find(msg, same_frame) : channel->Receive(msg);
+  };
   NeArmors2D_t a;
-  if (NV_CHANNELS.armor2d_sPtr()->Receive(a) &&
-      s.fresh(T::Armors2D, a.cap_stamp))
+  if (read(NV_CHANNELS.armor2d_sPtr(), a) && s.fresh(T::Armors2D, a.cap_stamp))
+  // === [AI实现] 结束 ===
   {
     Json list = Json::array();
     for (auto& x : a.armors)
@@ -317,8 +335,8 @@ void NeWebDebug::Collect()
             {"armors", list}});
   }
   NeArmors3D_t b;
-  if (NV_CHANNELS.armor3d_sPtr()->Receive(b) &&
-      s.fresh(T::Armors3D, b.cap_stamp))
+  // [AI实现] 以同一时间戳读取三维观测。
+  if (read(NV_CHANNELS.armor3d_sPtr(), b) && s.fresh(T::Armors3D, b.cap_stamp))
   {
     Json list = Json::array();
     for (auto& x : b.armors)
@@ -326,14 +344,14 @@ void NeWebDebug::Collect()
     s.emit(T::Armors3D,
            b.cap_stamp,
            {{"imu_quat", quat(b.imu_data.quat)},
+            {"small_yaw_offset", vec(b.imu_data.SmallYawOriginOffset())}, // [AI实现]
             {"gimbal_to_camera",
              {{"t", vec(b.gimbal_to_camera.t())},
               {"q", quat(b.gimbal_to_camera.q())}}},
             {"aim_id", b.aim_id},
             {"armors", list}});
   }
-  NeAimState_t c;
-  if (NV_CHANNELS.aim_state_sPtr()->Receive(c) && s.fresh(T::Aim, c.cap_stamp))
+  if (have_aim && s.fresh(T::Aim, c.cap_stamp)) // [AI实现]
   {
     auto& d = c.debug;
     Json  j = {{"has_target", c.has_target},
@@ -351,6 +369,14 @@ void NeWebDebug::Collect()
       j["model_yaw"] = d.model_yaw;
       j["model_omega"] = d.model_omega;
       j["model_dis"] = d.model_dis;
+      // === [AI实现] 开始 ===
+      j["imm_phase"] = d.imm_phase;
+      j["imm_mu0"] = d.imm_mu0;
+      j["imm_mu1"] = d.imm_mu1;
+      j["imm_mu2"] = d.imm_mu2;
+      j["model_nis"] = d.model_nis;
+      j["motion_cov_std"] = d.motion_cov_std;
+      // === [AI实现] 结束 ===
       j["z3"] = 0.;
       for (size_t i = 0; i < d.all_armors.size() && i < 3; i++)
       {
@@ -362,11 +388,20 @@ void NeWebDebug::Collect()
           j["r" + n] = (x.head<2>() - center).norm();
       }
     }
+    // === [AI实现] 开始 ===
+    // 姿态随落点同行，即使未采到同帧的 3D 包也不借用其他时刻的 IMU。
+    if (paired && p.debug_info.impact_point && c.has_cap_imu &&
+        c.cap_imu_data.receive_stamp == c.cap_stamp)
+    {
+      j["impact_point"] = vec(*p.debug_info.impact_point);
+      j["impact_default_range"] = p.debug_info.impact_default_range;
+      j["imu_quat"] = quat(c.cap_imu_data.quat.normalized());
+      j["small_yaw_offset"] = vec(c.cap_imu_data.SmallYawOriginOffset());
+    }
+    // === [AI实现] 结束 ===
     s.emit(T::Aim, c.cap_stamp, j);
   }
-  NeGimbalControlRef_t p;
-  if (NV_CHANNELS.gimbal_control_ref_sPtr()->Receive(p) &&
-      s.fresh(T::Control, p.control_stamp))
+  if (control && s.fresh(T::Control, p.control_stamp)) // [AI实现]
   {
     auto& r = p.reachable_range;
     s.emit(T::Control,
@@ -434,5 +469,6 @@ void NeWebDebug::Collect()
     });
     s.emit(T::Profiler, now, {{"entries", rows}});
   }
+  return paired ? std::optional{p.cap_stamp} : std::nullopt; // [AI实现]
 }
 } // namespace ne_vision

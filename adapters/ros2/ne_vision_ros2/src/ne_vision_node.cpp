@@ -132,9 +132,11 @@ public:
         enable_camera_(getOrDeclareParam<bool>("enable_camera", true)),
         hik_driver_(
             "camera",
-            [this](cv::Mat& frame, auto) {
-              auto_aim_.UpdateFrame(frame, "hik_camera");
+            // === [AI实现] 开始 ===
+            [this](cv::Mat& frame, auto stamp) {
+              auto_aim_.UpdateFrame(frame, "hik_camera", stamp);
             },
+            // === [AI实现] 结束 ===
             cameraParams())
   {
     const std::filesystem::path package =

@@ -25,7 +25,7 @@ async def main(binary):
         async def handle(r, w):
             packets = {}
             try:
-                while not {1, 2, 3, 6, 7}.issubset(packets):
+                while not {1, 2, 3, 5, 6, 7}.issubset(packets):  # [AI实现]
                     p = await read(r)
                     packets[p.kind] = p
                 await queue.put(packets)
@@ -41,6 +41,16 @@ async def main(binary):
                     print("NVDB", sorted(d), d[1].payload()["session_id"])
                     assert d[1].wall and d[2].payload().startswith(b"\xff\xd8")
                     assert d[3].payload()["armors"][0]["center"] == [15, 8.5]
+                    # === [AI实现] 开始 ===
+                    aim = d[5].payload()
+                    assert d[2].stamp == d[5].stamp == int(d[6].payload()["cap_stamp"])
+                    assert aim["impact_point"] == [2, .1, -.2]
+                    assert aim["imu_quat"] == [1, 0, 0, 0]
+                    assert aim["small_yaw_offset"] == [.1, 0, 0]
+                    assert aim["imm_phase"] == 1
+                    assert [aim[f"imm_mu{i}"] for i in range(3)] == [0.5, 0.25, 0.25]
+                    assert aim["model_nis"] == 7.5 and aim["motion_cov_std"] == 0.012
+                    # === [AI实现] 结束 ===
                     assert d[6].payload()["yaw_left_offset"] is None
                     assert int(d[6].payload()["control_stamp"]) == d[6].stamp
                     assert d[6].stamp - d[7].stamp == 6000000

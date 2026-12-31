@@ -93,6 +93,12 @@ private:
     // 枪口相对于云台中心的x轴偏移，单位米
     double muzzle_x_offset = 0.0;
 
+    // === [AI实现] 开始 ===
+    // 枪管安装与弹道静态偏置（弧度），仅作用于规划器期望发射角，不污染观测器与相机外参
+    double muzzle_yaw_offset_rad = 0.0;
+    double muzzle_pitch_offset_rad = 0.0;
+    // === [AI实现] 结束 ===
+
     // 装甲板尺寸
     double armor_large_width = 0.0;
     double armor_large_height = 0.0;

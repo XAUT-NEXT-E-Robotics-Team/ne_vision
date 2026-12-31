@@ -52,6 +52,13 @@ def samples(t, s):
         5,
         t,
         dict(
+            # === [AI实现] 开始 ===
+            # 合成同帧三维点；控制参考故意晚于图像，覆盖直播和回放的配对。
+            imu_quat=[1, 0, 0, 0],
+            small_yaw_offset=[0, 0, 0],
+            impact_point=[4, .4, -.2],
+            impact_default_range=False,
+            # === [AI实现] 结束 ===
             has_target=True,
             armor_id="1",
             model_dis=math.hypot(4.25, y),
@@ -75,12 +82,12 @@ def samples(t, s):
     )
     yield encode(
         6,
-        t,
+        t + 20_000_000,  # [AI实现]
         dict(
             valid=True,
             armor_id="1",
             cap_stamp=str(t),
-            control_stamp=str(t),
+            control_stamp=str(t + 20_000_000),  # [AI实现]
             yaw_ref=y / 4,
             pitch_ref=-0.025,
             yaw_des=y / 4 + 0.005,

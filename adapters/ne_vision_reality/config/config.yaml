@@ -10,6 +10,10 @@ auto_aim:
 
   # tracker 2d
   tracker_2d:
+    # === [AI实现] 开始 ===
+    imu_angle_std_deg: 0.15  # 云台姿态标准差，单位度
+    sync_jitter_ms: 1.5      # 图像与姿态同步残差标准差，单位毫秒（启用下包络去抖后起点）
+    # === [AI实现] 结束 ===
     # 多少次没识别到认为目标丢失
     lost_count_threshold: 30
     # 识别方差，单位为像素^2
@@ -24,13 +28,17 @@ auto_aim:
       init_max_count_value: 10 # 多少帧后进行评估和选择
       init_alpha: 0.2 # 累积代价的低通滤波系数，越大越重视历史
       # ESIKF参数
-      var_a_min: 0.01
-      var_a_max: 100.0
-      var_beta_min: 0.0001
-      var_beta_max: 50.0
-      q_scale_rate: 0.3 # 过程噪声缩放调节率，越小越平滑（低通滤波）
-      var_z: 0.0001
-      var_R: 0.00000001
+      # === [AI实现] 开始 ===
+      tau_z: 0.2   # 高度标量稳态时间常数，单位秒
+      tau_R: 0.5   # 半径标量稳态时间常数，单位秒（旋转耦合实测约 1.7s）
+      # 连续白噪声谱密度，平移为 m²/s³，旋转为 rad²/s³
+      m0_S_a: 0.12    # 平稳
+      m0_S_beta: 0.15
+      m1_S_a: 18.0    # 平移机动
+      m1_S_beta: 1.5
+      m2_S_a: 2.5     # 旋转加速或反转
+      m2_S_beta: 50.0
+      # === [AI实现] 结束 ===
       omega_dead_band: 0.3 # 低角速度死区，单位rad/s
       # 发散检测参数
       max_divergence_count: 5 # 连续多少帧发散就认为模型发散了
@@ -56,7 +64,11 @@ auto_aim:
     # 规划器预测的额外预测时间，即从最新IMU数据开始后需要后推的时间
     # 改时间主要包含 1. 后续算法延迟 2. 通讯延迟 3. 电控响应延迟 4. 拨弹丸延迟
     # 规划器期望的是，在弹丸出射的那一刻时，云台的位姿态。因为飞行已经被考虑
-    additional_predict_time: 0.02
+    additional_predict_time: 0.02 # [AI实现] 实车通信+伺服+拨弹综合延迟起点，单位秒
+    # === [AI实现] 开始 ===
+    muzzle_yaw_offset_deg: 0.0 # 枪管安装与弹道静态 Yaw 偏置，单位度
+    muzzle_pitch_offset_deg: 0.0 # 枪管安装与弹道静态 Pitch 偏置，单位度
+    # === [AI实现] 结束 ===
 
 # rerun可视化调试相关
 rerun_debug:

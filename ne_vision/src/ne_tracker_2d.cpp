@@ -58,6 +58,38 @@
 namespace ne_vision
 {
 
+// === [AI实现] 开始 ===
+// 位置误差为 δθ × p，偏航误差取 δθ 的竖直分量。保留二者的互协方差。
+Eigen::Matrix4d ComputeMotionAwareCov(const Eigen::Matrix4d& static_cov_4x4,
+                                     const Eigen::Vector3d& armor_pos_world,
+                                     const Eigen::Vector3d& gimbal_omega_world,
+                                     double imu_angle_std_rad,
+                                     double sync_jitter_s)
+{
+  const auto& p = armor_pos_world;
+  if (!p.allFinite())
+    return static_cov_4x4;
+  Eigen::Matrix<double, 4, 3> J;
+  J << 0, p.z(), -p.y(),
+      -p.z(), 0, p.x(),
+       p.y(), -p.x(), 0,
+       0, 0, 1;
+  const double sigma = std::isfinite(imu_angle_std_rad)
+                           ? std::max(0., imu_angle_std_rad) : 0.;
+  Eigen::Matrix3d theta = sigma * sigma * Eigen::Matrix3d::Identity();
+  if (gimbal_omega_world.allFinite() && std::isfinite(sync_jitter_s) &&
+      sync_jitter_s > 0)
+  {
+    const Eigen::Vector3d d = sync_jitter_s * gimbal_omega_world;
+    theta += d * d.transpose();
+  }
+  const Eigen::Matrix4d cov = static_cov_4x4 + J * theta * J.transpose();
+  if (!cov.allFinite())
+    return static_cov_4x4;
+  return 0.5 * (cov + cov.transpose());
+}
+// === [AI实现] 结束 ===
+
 NeTracker2D::NeTracker2D(const std::string& name)
     : name_(name), armors_2d_c_sPtr_(NV_CHANNELS.armor2d_sPtr()),
       imu_data_c_sPtr_(NV_CHANNELS.imu_data_sPtr()),
@@ -67,6 +99,11 @@ NeTracker2D::NeTracker2D(const std::string& name)
   // 读取一些参数
   try
   {
+    // === [AI实现] 开始 ===
+    auto tracker = NV_PARAM["auto_aim"]["tracker_2d"];
+    imu_angle_std_rad_ = tracker["imu_angle_std_deg"].as<double>(0.15) * M_PI / 180.;
+    sync_jitter_s_ = tracker["sync_jitter_ms"].as<double>(2.5) * 1e-3;
+    // === [AI实现] 结束 ===
     current_aim_.lost_count_threshold =
         NV_PARAM["auto_aim"]["tracker_2d"]["lost_count_threshold"].as<int>();
 
@@ -197,6 +234,15 @@ void NeTracker2D::Tarck2D()
   if (!armors2dImuSync()) // 同步失败或无新数据
     return;               // 此时是无效数据，不应该向下发送
 
+  // === [AI实现] 开始 ===
+  // 使用本帧同步后的姿态，将小云台机体系角速度旋转到世界系。
+  armors_3d_.imu_data = imu_data_;
+  Eigen::Vector3d gimbal_omega_world = Eigen::Vector3d::Zero();
+  if (imu_data_.quat.coeffs().allFinite() && imu_data_.quat.squaredNorm() > 1e-12 &&
+      imu_data_.gyro.allFinite())
+    gimbal_omega_world = imu_data_.quat.normalized() * imu_data_.gyro;
+  // === [AI实现] 结束 ===
+
   // 跟踪和目标选择，结果存储到current_aim_中
   trackAndChoose();
 
@@ -229,7 +275,15 @@ void NeTracker2D::Tarck2D()
     armor_3d.t = each.imu_to_armor.t;
     // 坐标系变换
     armor_3d.yaw = math::WrapToPi(each.imu_to_armor.yaw + M_PI);
-    armor_3d.cov = each.imu_to_armor.cov;
+    // === [AI实现] 开始 ===
+    const auto& cov = each.imu_to_armor.cov;
+    armor_3d.static_z_var = cov(2, 2);
+    armor_3d.static_rad_var = armor_3d.RadialVariance(cov);
+    armor_3d.cov = ComputeMotionAwareCov(
+        cov, armor_3d.t, gimbal_omega_world, imu_angle_std_rad_, sync_jitter_s_);
+    armor_3d.motion_cov_std = std::sqrt(std::max(
+        0., (armor_3d.cov - cov).topLeftCorner<2, 2>().trace()));
+    // === [AI实现] 结束 ===
     armors_3d_.armors.push_back(armor_3d);
   }
   armors_3d_.aim_id = current_aim_.aim_id;
@@ -242,7 +296,6 @@ send:
 
   // 直接把这个时间点的IMU数据发过去，用于时间链传播
   // 注意：无论是否有有识别到，这个都是有效的
-  armors_3d_.imu_data = imu_data_;
   armors_3d_.gimbal_to_camera.q() = gimbal_to_camera_.q;
   armors_3d_.gimbal_to_camera.t() = gimbal_to_camera_.t;
 

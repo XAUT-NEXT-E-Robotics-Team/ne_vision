@@ -173,7 +173,7 @@ int main()
   NeHikDriver hik_driver(
       "camera",
       [&](cv::Mat& frame, auto stamp) {
-        auto_aim.UpdateFrame(frame, "hik_camera");
+        auto_aim.UpdateFrame(frame, "hik_camera", stamp); // [AI实现]
       },
       hik_params);
 
@@ -193,7 +193,7 @@ int main()
     const bool gyro_valid = gyro.allFinite();
     const bool quat_valid = quat.coeffs().allFinite() &&
                             std::isfinite(quat_norm) && quat_norm > 1e-6;
-    const bool color_valid = msg.out_color == 'R' || msg.out_color == 'B';
+    const bool color_valid = msg.our_color == 'R' || msg.our_color == 'B'; // [AI实现]
     const bool speed_valid = std::isfinite(msg.bullet_speed) &&
                              msg.bullet_speed >= 0.0 &&
                              msg.bullet_speed <= 30.0;
@@ -224,7 +224,7 @@ int main()
     if (!color_valid)
       NV_WARN(
           "Invalid serial our_color: {}; expected ASCII R or B",
-          static_cast<unsigned int>(static_cast<unsigned char>(msg.out_color)));
+          static_cast<unsigned int>(static_cast<unsigned char>(msg.our_color))); // [AI实现]
     if (!speed_valid)
       NV_WARN("Invalid serial bullet_speed: {}; expected finite value in [0, "
               "30] m/s",
@@ -236,7 +236,7 @@ int main()
       auto_aim.UpdateImu(acc, gyro, quat.normalized());
     }
     if (color_valid && speed_valid)
-      auto_aim.UpdateRobotInfo(msg.out_color, msg.bullet_speed);
+      auto_aim.UpdateRobotInfo(msg.our_color, msg.bullet_speed); // [AI实现]
   });
 
   NeTask virtual_gimbal_task("virtual_gimbal",

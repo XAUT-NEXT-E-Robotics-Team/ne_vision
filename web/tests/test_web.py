@@ -67,6 +67,30 @@ class Web(unittest.TestCase):
         self.assertIsNone(prior([(100,)], 99))
         self.assertEqual([decode(x).stamp for x in rp.curves(90, 150)], [95, 130])
 
+    # === [AI实现] 开始 ===
+    def test_impact_seek(self):
+        # 超过 JS 安全整数上限。控制包晚 20 ms，落点包晚到且乱序。
+        t = 2**58 + 1
+        r = self.r
+        r.start("test")
+        path = r.path(r.active["id"])
+        for p in [
+            encode(2, t, b"jpeg"),
+            encode(6, t + 20_000_000, dict(cap_stamp=str(t))),
+            encode(5, t + 1, dict(impact_point=[4, 0, 0])),
+            encode(5, t, dict(impact_point=[3, 0, 0])),
+            encode(5, t - 1, dict(impact_point=[2, 0, 0])),
+        ]:
+            r.write(p)
+        r.stop()
+        replay = Replay(path)
+        rows = {decode(x).kind: decode(x) for x in replay.seek(t + 1, 0)}
+        self.assertEqual(rows[2].stamp, rows[5].stamp)
+        self.assertEqual(rows[5].payload()["impact_point"], [3, 0, 0])
+        self.assertNotIn(6, rows)
+        self.assertIn(6, [decode(x).kind for x in replay.curves(t, t + 20_000_000)])
+    # === [AI实现] 结束 ===
+
     def test_retention(self):
         r = self.r
         self.assertEqual(r.cfg["max_total_gb"], 20)

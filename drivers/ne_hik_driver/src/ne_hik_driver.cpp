@@ -5,6 +5,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstring>
+#include <cmath> // [AI实现]
 #include <stop_token>
 #include <thread>
 
@@ -294,6 +295,24 @@ bool NeHikDriver::openDevice()//打开相机（含初始化）
     return false;
   }
 
+  // === [AI实现] 开始 ===
+  // 每次开流重新查询。设备未公开频率时不猜测 USB 时间戳单位。
+  clock_mapper_.Reset();
+  tick_freq_hz_ = 0;
+  for (const char* key : {"GevTimestampTickFrequency", "TimestampTickFrequency"})
+  {
+    MVCC_INTVALUE_EX freq{};
+    if (MV_CC_GetIntValueEx(handle_, key, &freq) == MV_OK && freq.nCurValue > 0)
+    {
+      tick_freq_hz_ = static_cast<uint64_t>(freq.nCurValue);
+      break;
+    }
+  }
+  if (!tick_freq_hz_)
+    NV_WARN("Camera timestamp frequency unavailable, using host arrival time");
+  else
+    NV_INFO("Camera timestamp frequency: {} Hz", tick_freq_hz_);
+  // === [AI实现] 结束 ===
   ret = MV_CC_StartGrabbing(handle_);//开流
   if (ret != MV_OK)
   {
@@ -357,6 +376,7 @@ uint64_t NeHikDriver::frame_count() const
 
 void NeHikDriver::onFrame(void* frame_out)//包装与翻译图像
 {
+  const auto entry_stamp = std::chrono::steady_clock::now(); // [AI实现]
   auto* frame = static_cast<MV_FRAME_OUT*>(frame_out);
 
   if (frame == nullptr || frame->pBufAddr == nullptr)
@@ -365,7 +385,25 @@ void NeHikDriver::onFrame(void* frame_out)//包装与翻译图像
   const MV_FRAME_OUT_INFO_EX* info = &frame->stFrameInfo;
   if (info->nFrameLen == 0)
     return;
-  last_frame_ns_.store(now_ns(), std::memory_order_release);//刷新出图时刻
+  // === [AI实现] 开始 ===
+  // 看门狗只记录到达时刻，曝光中点只用于后续图像与姿态同步。
+  last_frame_ns_.store(
+      std::chrono::duration_cast<std::chrono::nanoseconds>(
+          entry_stamp.time_since_epoch()).count(),
+      std::memory_order_release);
+  const uint64_t tick = (uint64_t(info->nDevTimeStampHigh) << 32) |
+                        info->nDevTimeStampLow;
+  const auto synced_stamp = clock_mapper_.Map(tick, tick_freq_hz_, entry_stamp);
+  const double exp_us =
+      std::isfinite(info->fExposureTime) && info->fExposureTime > 0
+          ? info->fExposureTime : exposure_us_.load(std::memory_order_relaxed);
+  auto cap_stamp = synced_stamp;
+  // 过滤无法转换为主机时钟时长的异常元数据。
+  constexpr auto max_us = std::chrono::duration_cast<std::chrono::microseconds>(
+      std::chrono::steady_clock::duration::max()).count();
+  if (std::isfinite(exp_us) && exp_us > 0 && exp_us <= static_cast<double>(max_us))
+    cap_stamp -= std::chrono::microseconds(std::llround(0.5 * exp_us));
+  // === [AI实现] 结束 ===
 
   frame_count_.fetch_add(1, std::memory_order_relaxed);
 
@@ -421,7 +459,7 @@ void NeHikDriver::onFrame(void* frame_out)//包装与翻译图像
       frame_mat,
       software_flip_code_.load(std::memory_order_acquire),
       software_flip_buffer_);
-  callback_(*output, std::chrono::steady_clock::now());
+  callback_(*output, cap_stamp); // [AI实现]
 
   // 回调返回后，frame_mat 析构，但它没有拥有数据，所以不会释放 SDK 的内存
 }

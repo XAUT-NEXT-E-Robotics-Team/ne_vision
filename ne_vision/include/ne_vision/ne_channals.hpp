@@ -88,9 +88,10 @@ private:
     imu_data_sPtr_ = std::make_shared<NeChannel<interfaces::NeImuData_t>>(
         "imu_data", NeChannelType_e::KEEP_ON_READ, 100);
     armor3d_sPtr_ = std::make_shared<NeChannel<interfaces::NeArmors3D_t>>(
-        "armor3d", NeChannelType_e::KEEP_ON_READ, 1);
+        "armor3d", NeChannelType_e::KEEP_ON_READ, 8); // [AI实现] 同帧重投影
     aim_state_sPtr_ = std::make_shared<NeChannel<interfaces::NeAimState_t>>(
-        "aim_state", NeChannelType_e::KEEP_ON_READ, 1);
+        // [AI实现] 规划与调试异步，保留最近几帧供调试线程按拍摄时间查找。
+        "aim_state", NeChannelType_e::KEEP_ON_READ, 8);
     gimbal_control_ref_sPtr_ =
         std::make_shared<NeChannel<interfaces::NeGimbalControlRef_t>>(
             "gimbal_control_ref", NeChannelType_e::KEEP_ON_READ, 1);

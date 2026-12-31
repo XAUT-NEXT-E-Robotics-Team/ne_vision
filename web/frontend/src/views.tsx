@@ -35,6 +35,17 @@ function rotate([w, x, y, z]: V, [a, b, c]: V, inv = false) {
     c + w * k + x * j - y * i,
   ];
 }
+// === [AI实现] 开始 ===
+// 普通曲线允许取最近历史样本，落点必须和已解码的 JPEG 完全同帧。
+const finite = (v: unknown, n: number): v is V =>
+  Array.isArray(v) && v.length === n && v.every(Number.isFinite);
+function impactFrame(s: Sample) {
+  const a = s[5]?.v;
+  if (s[2] && s[5]?.t === s[2].t && finite(a.impact_point, 3) &&
+      finite(a.imu_quat, 4) && finite(a.small_yaw_offset, 3))
+    return a;
+}
+// === [AI实现] 结束 ===
 const plus = (a: V, b: V) => a.map((v, i) => v + b[i]);
 const minus = (a: V, b: V) => a.map((v, i) => v - b[i]);
 function path(c: C, p: V[], color: string, width = 1, closed = false) {
@@ -164,6 +175,10 @@ function top(
   }
   model.forEach((v) => plate(v, v[3], purple));
   obs.forEach((v: Data) => plate(v.t, v.yaw, green));
+  // === [AI实现] 开始 ===
+  const impact = impactFrame(s);
+  if (impact) dot(c, xy(impact.impact_point), 3.5, pal.sky, true);
+  // === [AI实现] 结束 ===
   c.restore();
   const x = w - 57;
   const heights = [a?.z1, a?.z2, a?.z3, ...obs.map((o: Data) => o.t[2])];
@@ -263,12 +278,17 @@ function camera(
       label(c, [0, 0], v.armor_id + " · " + v.armor_color, color);
       c.restore();
     }
-  const q = o?.imu_quat || s[7]?.v.quat,
-    tf = o?.gimbal_to_camera || m.gimbal_to_camera;
+  // === [AI实现] 开始 ===
+  const impact = impactFrame(s);
+  const q = impact?.imu_quat || o?.imu_quat || s[7]?.v.quat,
+    origin = impact?.small_yaw_offset || o?.small_yaw_offset || [0, 0, 0],
+    tf = (s[4]?.t === s[2]?.t && o?.gimbal_to_camera) || m.gimbal_to_camera;
+  // === [AI实现] 结束 ===
   const [fx, fy, cx, cy] = m.camera_matrix;
   function project(v: V, ray = false) {
     if (!q || !tf || !v.every(Number.isFinite)) return [];
-    const g = rotate(q, v, true);
+    // [AI实现] 世界点从大 Yaw 平移回小 Yaw，方向射线不做平移。
+    const g = rotate(q, ray ? v : minus(v, origin), true);
     const [X, Y, Z] = rotate(tf.q, ray ? g : minus(g, tf.t), true);
     if (Z <= 1e-5) return [];
     const x = X / Z,
@@ -345,6 +365,17 @@ function camera(
       );
     };
     cross([cx, cy], getPalette().bright);
+    // === [AI实现] 开始 ===
+    const offsets = p?.valid
+      ? [
+          p.yaw_left_offset,
+          p.yaw_right_offset,
+          p.pitch_up_offset,
+          p.pitch_down_offset,
+        ]
+      : [];
+    const hasOffsets = offsets.length === 4 && offsets.every(Number.isFinite);
+    // === [AI实现] 结束 ===
     if (p?.valid) {
       const ray = (y: number, b: number) =>
         project(
@@ -353,13 +384,8 @@ function camera(
         );
       cross(ray(p.yaw_ref, p.pitch_ref), gold);
       cross(ray(p.yaw_des, p.pitch_des), red);
-      const offsets = [
-        p.yaw_left_offset,
-        p.yaw_right_offset,
-        p.pitch_up_offset,
-        p.pitch_down_offset,
-      ];
-      if (offsets.every(Number.isFinite)) {
+      // 仅在旧录像缺少预测落点时，回退到沿参考射线绘制范围框。
+      if (!impact && hasOffsets) {
         const [left, right, up, down] = offsets;
         path(
           c,
@@ -375,6 +401,50 @@ function camera(
         );
       }
     }
+    // === [AI实现] 开始 ===
+    // 预测落点不绘制文字；当控制参考有效时，将可达范围框直接围绕预测落点按 3D 角度展开。
+    if (impact) {
+      const sky = getPalette().sky;
+      if (hasOffsets) {
+        const [left, right, up, down] = offsets;
+        const rel = minus(impact.impact_point, origin);
+        const r = Math.hypot(rel[0], rel[1], rel[2]);
+        if (r > 1e-5) {
+          const y0 = Math.atan2(rel[1], rel[0]);
+          const e0 = Math.atan2(rel[2], Math.hypot(rel[0], rel[1]));
+          const corners = [
+            [left, up],
+            [-right, up],
+            [-right, -down],
+            [left, -down],
+          ].map(([dy, de]) =>
+            project(
+              plus(origin, [
+                r * Math.cos(y0 + dy) * Math.cos(e0 + de),
+                r * Math.sin(y0 + dy) * Math.cos(e0 + de),
+                r * Math.sin(e0 + de),
+              ]),
+              false,
+            ),
+          );
+          if (corners.every((pt) => finite(pt, 2)))
+            path(c, corners, sky, 1.4 / scale, true);
+        }
+      }
+      const point = project(impact.impact_point, false);
+      if (finite(point, 2)) {
+        c.save();
+        c.translate(point[0], point[1]);
+        c.scale(1 / scale, 1 / scale);
+        c.shadowColor = "#101020";
+        c.shadowBlur = 3;
+        for (const [x, y] of [[1, 0], [-1, 0], [0, 1], [0, -1]])
+          path(c, [[4 * x, 4 * y], [11 * x, 11 * y]], sky, 2);
+        dot(c, [0, 0], 2, sky, true);
+        c.restore();
+      }
+    }
+    // === [AI实现] 结束 ===
   }
   c.restore();
   if (l[5] && s[2]) {
@@ -411,9 +481,11 @@ export function View({
   theme?: string;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null),
-    bitmap = useRef<ImageBitmap | null>(null),
+    // === [AI实现] 开始 ===
+    bitmap = useRef<{ img: ImageBitmap; sample: Sample } | null>(null),
     decoding = useRef(false),
-    pending = useRef<Blob | null>(null),
+    pending = useRef<Sample | null>(null),
+    // === [AI实现] 结束 ===
     mounted = useRef(true);
   const [layers, setLayers] = useState(names.map(() => true)),
     [side, setSide] = useState(false);
@@ -431,13 +503,14 @@ export function View({
   useEffect(() => {
     if (!blob) {
       pending.current = null;
-      bitmap.current?.close();
+      bitmap.current?.img.close(); // [AI实现]
       bitmap.current = null;
       return;
     }
     // 单槽队列解码：不取消正在解码的帧，新帧覆盖等待槽，避免高频到帧时丢帧卡顿。
-    pending.current = blob;
+    pending.current = s; // [AI实现] 解码任务保留同帧样本
     if (decoding.current) return;
+    // === [AI实现] 开始 ===
     const drain = () => {
       const next = pending.current;
       if (!next || !mounted.current) {
@@ -446,27 +519,28 @@ export function View({
       }
       pending.current = null;
       decoding.current = true;
-      createImageBitmap(next)
+      createImageBitmap(next[2].v.blob)
         .then((img) => {
           if (!mounted.current) {
             img.close();
             return;
           }
-          bitmap.current?.close();
-          bitmap.current = img;
+          bitmap.current?.img.close();
+          bitmap.current = { img, sample: next };
           redraw((t) => t + 1);
         })
         .catch(() => {})
         .finally(drain);
     };
     drain();
+    // === [AI实现] 结束 ===
   }, [blob]);
   useEffect(() => {
     const observer = new ResizeObserver(() => redraw((t) => t + 1));
     observer.observe(canvas.current!);
     return () => {
       observer.disconnect();
-      bitmap.current?.close();
+      bitmap.current?.img.close(); // [AI实现]
     };
   }, []);
   useEffect(() => {
@@ -483,8 +557,14 @@ export function View({
     c.setTransform(d, 0, 0, d, 0, 0);
     c.clearRect(0, 0, w, h);
     const [z, x, y] = move;
-    if (image) camera(c, w, h, s, bitmap.current, z, x, y, layers);
-    else top(c, w, h, s, z, x, y, side);
+    // === [AI实现] 开始 ===
+    if (image) {
+      const frame = blob && bitmap.current;
+      // JPEG 异步解码期间沿用原图自己的叠加数据。同一张图可接收迟到的落点。
+      const sample = frame && frame.sample[2] !== s[2] ? frame.sample : s;
+      camera(c, w, h, sample, frame?.img ?? null, z, x, y, layers);
+    } else top(c, w, h, s, z, x, y, side);
+    // === [AI实现] 结束 ===
   }, [s, tick, layers, move, side, image, theme]);
   return (
     <section className={image ? "camera" : "map"}>

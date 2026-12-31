@@ -145,3 +145,21 @@ endif()
 # 按需构建无硬件的网页调试协议测试程序。
 add_executable(nv_web_probe EXCLUDE_FROM_ALL web/tests/producer.cpp)
 target_link_libraries(nv_web_probe PRIVATE ne_vision)
+
+# === [AI实现] 开始 ===
+# 离线回归测试按需启用，默认构建不依赖 GTest。
+option(NV_BUILD_TRACKING_TESTS "Build offline tracking tests" OFF)
+if(NV_BUILD_TRACKING_TESTS)
+    enable_testing()
+    find_package(GTest REQUIRED)
+    add_executable(nv_tracking_tests tests/test_tracking.cpp)
+    target_link_libraries(nv_tracking_tests PRIVATE ne_vision GTest::gtest_main)
+    if(TARGET ne_hik_driver)
+        target_link_libraries(nv_tracking_tests PRIVATE ne_hik_driver)
+        target_include_directories(nv_tracking_tests PRIVATE "${MVS_INCLUDE_DIR}")
+        target_compile_definitions(nv_tracking_tests PRIVATE NV_TEST_HIK)
+    endif()
+    add_test(NAME tracking COMMAND nv_tracking_tests)
+    set_tests_properties(tracking PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+endif()
+# === [AI实现] 结束 ===

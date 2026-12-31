@@ -55,7 +55,16 @@ NeAutoAim::NeAutoAim() { result_sPtr_ = std::make_shared<NeAutoAimResult_t>(); }
 
 NeAutoAim::~NeAutoAim() { Stop(); }
 
+// === [AI实现] 开始 ===
+// 无设备时钟的旧调用方仍使用主机时刻。
 void NeAutoAim::UpdateFrame(const cv::Mat& frame, std::string camera_name)
+{
+  UpdateFrame(frame, std::move(camera_name), std::chrono::steady_clock::now());
+}
+
+// [AI实现] 将驱动给出的曝光中点原样传入图像通道。
+void NeAutoAim::UpdateFrame(const cv::Mat& frame, std::string camera_name,
+                            std::chrono::steady_clock::time_point cap_stamp)
 {
   if (!is_running_.load(std::memory_order_acquire))
   {
@@ -64,10 +73,12 @@ void NeAutoAim::UpdateFrame(const cv::Mat& frame, std::string camera_name)
   }
   interfaces::NeFrameInput_t msg;
   msg.camera_name = std::move(camera_name);
-  msg.cap_stamp = std::chrono::steady_clock::now();
+  msg.cap_stamp = cap_stamp;
   msg.frame = frame;
   NV_CHANNELS.frame_input_sPtr()->Transmit(msg, msg.cap_stamp);
 }
+
+// === [AI实现] 结束 ===
 
 void NeAutoAim::UpdateImu(const Eigen::Vector3d&    acc,
                           const Eigen::Vector3d&    gyro,

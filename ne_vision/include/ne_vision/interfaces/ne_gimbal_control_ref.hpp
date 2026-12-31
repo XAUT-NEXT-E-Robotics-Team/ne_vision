@@ -37,6 +37,10 @@
 
 #include <string>
 #include <chrono>
+// === [AI实现] 开始 ===
+#include <Eigen/Core>
+#include <optional>
+// === [AI实现] 结束 ===
 
 namespace ne_vision
 {
@@ -85,6 +89,11 @@ struct NeGimbalControlRef_t
     // 调试信息：期望的yaw和pitch，理想值
     double yaw_des = 0.0;
     double pitch_des = 0.0;
+    // === [AI实现] 开始 ===
+    // 拍摄姿态下的模型落点，世界方向、大 Yaw 原点，仅供可视化。
+    std::optional<Eigen::Vector3d> impact_point;
+    bool impact_default_range = false;
+    // === [AI实现] 结束 ===
   } debug_info;
 };
 

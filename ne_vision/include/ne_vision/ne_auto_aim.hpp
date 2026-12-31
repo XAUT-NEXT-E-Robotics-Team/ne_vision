@@ -45,6 +45,7 @@
 #pragma once
 
 #include <atomic>
+#include <chrono> // [AI实现]
 #include <condition_variable>
 #include <functional>
 #include <memory>
@@ -110,6 +111,10 @@ public:
   /* === 数据输入 === */
 
   void UpdateFrame(const cv::Mat& frame, std::string camera_name = "default");
+  // === [AI实现] 开始 ===
+  void UpdateFrame(const cv::Mat& frame, std::string camera_name,
+                   std::chrono::steady_clock::time_point cap_stamp);
+  // === [AI实现] 结束 ===
 
   void UpdateImu(const Eigen::Vector3d&    acc,
                  const Eigen::Vector3d&    gyro,

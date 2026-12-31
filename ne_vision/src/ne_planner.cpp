@@ -78,6 +78,19 @@ NePlanner::NePlanner(std::string name) : name_(std::move(name))
   params_.additional_predict_time =
       param_node["additional_predict_time"].as<double>(0.0);
 
+  // === [AI实现] 开始 ===
+  // 枪管安装与弹道静态偏置（YAML 单位为度，内部转为弧度）
+  const double muzzle_yaw_offset_deg =
+      param_node["muzzle_yaw_offset_deg"].as<double>(0.0);
+  const double muzzle_pitch_offset_deg =
+      param_node["muzzle_pitch_offset_deg"].as<double>(0.0);
+  NV_ASSERT(std::isfinite(muzzle_yaw_offset_deg) &&
+            std::isfinite(muzzle_pitch_offset_deg) &&
+            "Invalid muzzle static offset angles");
+  params_.muzzle_yaw_offset_rad = muzzle_yaw_offset_deg * M_PI / 180.0;
+  params_.muzzle_pitch_offset_rad = muzzle_pitch_offset_deg * M_PI / 180.0;
+  // === [AI实现] 结束 ===
+
   // Isla 规划器初始化；默认值统一使用配置结构体的定义；包括参数检查
   auto                  isla_node = param_node["isla"];
   NeIslaPlannerConfig_t config;
@@ -180,11 +193,42 @@ void NePlanner::Plan()
   gimbal_control_ref_o.yaw_ref = 0;
   gimbal_control_ref_o.pitch_ref = 0;
 
+  // === [AI实现] 开始 ===
+  // 只使用本图像的姿态。预测仅提供水平距离，不以规划时的姿态代替拍摄姿态。
+  auto publish = [&](std::optional<double> range = std::nullopt) {
+    const auto& cap = aim_state_i.cap_imu_data;
+    const double dis = range.value_or(3.0);
+    if (aim_state_i.has_cap_imu && cap.receive_stamp == aim_state_i.cap_stamp &&
+        std::isfinite(dis) && dis > 0.2 && robot_state_i_.bullet_speed > 1.0 &&
+        std::isfinite(robot_state_i_.bullet_speed) &&
+        cap.quat.coeffs().allFinite() && cap.quat.squaredNorm() > 1e-12)
+    {
+      const auto q = cap.quat.normalized();
+      const double yaw = math::WrapToPi(math::QuaternionToYaw(q) -
+                                        params_.muzzle_yaw_offset_rad);
+      const double pitch = math::QuaternionToPitch(q) -
+                           params_.muzzle_pitch_offset_rad;
+      Eigen::Vector3d point;
+      if (computeImpactPoint(yaw, pitch, dis, point))
+      {
+        point += cap.SmallYawOriginOffset();
+        if (point.allFinite())
+        {
+          auto& debug = gimbal_control_ref_o.debug_info;
+          debug.impact_point = point;
+          debug.impact_default_range = !range.has_value();
+        }
+      }
+    }
+    NV_CHANNELS.gimbal_control_ref_sPtr()->Transmit(gimbal_control_ref_o);
+  };
+  // === [AI实现] 结束 ===
+
   // 如果没有目标，就不规划了
   if (aim_state_i.has_target == false)
   {
     // 即使没了目标也必须发消息
-    NV_CHANNELS.gimbal_control_ref_sPtr()->Transmit(gimbal_control_ref_o);
+    publish(); // [AI实现]
     isla_planner_sptr_->ResetLastSpline();
     return;
   };
@@ -192,7 +236,7 @@ void NePlanner::Plan()
   if (!aim_state_i.aim_predictor)
   {
     // 虽然是异常情况，也不要停止发消息
-    NV_CHANNELS.gimbal_control_ref_sPtr()->Transmit(gimbal_control_ref_o);
+    publish(); // [AI实现]
     NV_WARN("Aim predictor is null, cannot plan");
     isla_planner_sptr_->ResetLastSpline();
     return;
@@ -204,7 +248,7 @@ void NePlanner::Plan()
   {
     // 虽然是异常情况，也不要停止发消息
     NV_WARN("Aim predictor initialization failed");
-    NV_CHANNELS.gimbal_control_ref_sPtr()->Transmit(gimbal_control_ref_o);
+    publish(); // [AI实现]
     isla_planner_sptr_->ResetLastSpline();
     return;
   }
@@ -337,7 +381,13 @@ void NePlanner::Plan()
   // 发消息
   gimbal_control_ref_o.armor_id = aim_state_i.armor_id;
   // 尚未生成控制参考值，保持 valid = false。
-  NV_CHANNELS.gimbal_control_ref_sPtr()->Transmit(gimbal_control_ref_o);
+  // === [AI实现] 开始 ===
+  if (predicted_target_valid)
+    publish(std::hypot(predicted_target_pos_xyzyaw.x(),
+                       predicted_target_pos_xyzyaw.y()));
+  else
+    publish();
+  // === [AI实现] 结束 ===
 }
 
 bool NePlanner::predictTargetPose(
@@ -449,8 +499,15 @@ bool NePlanner::predictTargetPose(
         (distance * target_vel.z() - target_pos.z() * distance_v) / distance3d2;
   }
 
+  // === [AI实现] 开始 ===
+  // 叠加枪管安装与弹道静态偏置，保持观测器世界系与相机外参纯粹几何准确
+  const double yaw_with_offset =
+      math::WrapToPi(yaw + params_.muzzle_yaw_offset_rad);
+  const double pitch_with_offset = pitch + params_.muzzle_pitch_offset_rad;
   // 输出顺序: [yaw, pitch, yaw_v, pitch_v]
-  target_angle_and_angular_v_out << yaw, pitch, yaw_v, pitch_v;
+  target_angle_and_angular_v_out << yaw_with_offset, pitch_with_offset, yaw_v,
+      pitch_v;
+  // === [AI实现] 结束 ===
   return true;
 }
 
@@ -568,10 +625,17 @@ bool NePlanner::computeImpactPoint(const double     yaw,
                                    const double     dis,
                                    Eigen::Vector3d& impact_point)
 {
+  // === [AI实现] 开始 ===
+  // 与 Cal_TargetposPitch 互逆：云台下俯为正，弹道上仰为正。
+  // 枪口前伸仅缩短飞行距离，水平坐标仍从小 Yaw 原点量起。
+  const double flight = dis - std::cos(pitch) * params_.muzzle_x_offset;
+  if (!(flight > 0.0) || std::cos(pitch) <= 0.0)
+    return false;
   Com_ptr_->muzzle_v = robot_state_i_.bullet_speed;
   double height = 0.0;
-  if (!bm_.Cal_OssneHeight(dis, pitch, height))
+  if (!bm_.Cal_OssneHeight(flight, -pitch, height))
     return false;
+  // === [AI实现] 结束 ===
 
   impact_point.x() = dis * cos(yaw);
   impact_point.y() = dis * sin(yaw);
