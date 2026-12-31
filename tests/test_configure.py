@@ -36,7 +36,7 @@ class WizardTests(unittest.TestCase):
             cache = preset["cacheVariables"]
             self.assertEqual(cache["DRIVER_ENABLE_NE_SERIAL_DRIVER"], "ON")
             self.assertEqual(cache["DRIVER_ENABLE_NE_HIK_DRIVER"], "ON")
-            self.assertTrue(cache["CMAKE_INSTALL_PREFIX"].startswith("${sourceDir}/install/configured/"))
+            self.assertEqual(cache["CMAKE_INSTALL_PREFIX"], "${sourceDir}/install")
             self.assertEqual(cache["ADAPTER_ENABLE_NE_VISION_REALITY"], "ON" if "reality" in targets else "OFF")
             self.assertEqual(preset["vendor"][wizard.OWNER]["selections"]["targets"], targets)
 
@@ -44,7 +44,7 @@ class WizardTests(unittest.TestCase):
         for flags in ([], ["--apply"], ["--no-configure"]):
             with tempfile.TemporaryDirectory() as root, patch.object(wizard, "ROOT", Path(root)), \
                     patch("sys.argv", ["configure.py", "--plain", *flags]), \
-                    patch("builtins.input", side_effect=["2", "3", "1", "1", "y"]), \
+                    patch("builtins.input", side_effect=["2", "3", "1", "1", "1", "y"]), \
                     patch("subprocess.run", return_value=subprocess.CompletedProcess([], 0)) as run:
                 self.assertEqual(wizard.main(), 0)
                 if "--no-configure" in flags:
@@ -88,7 +88,7 @@ class WizardTests(unittest.TestCase):
             cfg = wizard.load_saved_preset(root_path / "CMakeUserPresets.json")
             profile = cfg["binary_dir"].name
             binary_dir = root_path / "build" / "configured" / profile
-            install_dir = root_path / "install" / "configured" / profile
+            install_dir = root_path / "install"
             binary_dir.mkdir(parents=True, exist_ok=True)
             (binary_dir / "CMakeCache.txt").write_text("# cache\n")
 
@@ -104,7 +104,9 @@ class WizardTests(unittest.TestCase):
                         ["cmake", "--install", str(binary_dir)],
                     ],
                 )
-                colcon_run.assert_called_once_with(binary_dir, install_dir, "RelWithDebInfo", "symlink", jobs=6)
+                colcon_run.assert_called_once_with(
+                    binary_dir, install_dir, "RelWithDebInfo", "symlink", jobs=6, reconfigure=False
+                )
 
             with patch.object(wizard, "ROOT", root_path), \
                     patch("sys.argv", ["configure.py", "install", "-j", "6"]), \
@@ -145,9 +147,9 @@ class WizardTests(unittest.TestCase):
 
     def test_plain_validation_and_back(self):
         values = wizard.defaults()
-        with patch("builtins.input", side_effect=["9", "2", "1,2", "b", "2", "2", "2", "y"]):
+        with patch("builtins.input", side_effect=["9", "2", "1,2", "b", "2", "2", "2", "1", "y"]):
             self.assertTrue(wizard.plain_wizard(values))
-        self.assertEqual(values, dict(backend=["ov"], targets=["reality"], build_type=["Debug"], install=["copy"]))
+        self.assertEqual(values, dict(backend=["ov"], targets=["reality"], build_type=["Debug"], install=["copy"], rerun=["no-rerun"]))
         with patch("builtins.input", return_value="q"):
             self.assertFalse(wizard.plain_wizard(values))
 
@@ -163,3 +165,10 @@ class WizardTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+    def test_rerun_option(self):
+        off_preset, _ = wizard.make_presets(wizard.defaults())
+        self.assertEqual(off_preset["cacheVariables"]["NV_ENABLE_RERUN"], "OFF")
+        on_preset, _ = wizard.make_presets(wizard.defaults({"rerun": ["rerun"]}))
+        self.assertEqual(on_preset["cacheVariables"]["NV_ENABLE_RERUN"], "ON")
+        self.assertNotEqual(off_preset["binaryDir"], on_preset["binaryDir"])

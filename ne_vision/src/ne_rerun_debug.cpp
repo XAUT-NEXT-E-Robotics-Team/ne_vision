@@ -33,6 +33,8 @@
 //
 
 #include <algorithm>
+#include <opencv2/imgcodecs.hpp>
+#include <opencv2/imgproc.hpp>
 #include <vector>
 #include <iomanip>
 #include <locale>
@@ -42,7 +44,9 @@
 
 #include "ne_vision/debug/ne_rerun_debug.hpp"
 #include "ne_vision/debug/ne_debug_def.hpp"
+#ifdef NV_ENABLE_RERUN
 #include "ne_vision/debug/ne_rerun_toolkit.hpp"
+#endif
 #include "ne_vision/interfaces/ne_aim_state.hpp"
 #include "ne_vision/interfaces/ne_armors_3d.hpp"
 #include "ne_vision/interfaces/ne_frame_input.hpp"
@@ -51,7 +55,6 @@
 #include "ne_vision/ne_channals.hpp"
 #include "ne_vision/utils/ne_math.hpp"
 #include "ne_vision/utils/ne_param.hpp"
-#include "ne_vision/utils/ne_tools.hpp"
 #include "ne_vision/utils/ne_tools.hpp"
 #include "ne_vision/utils/ne_code_profiler.hpp"
 
@@ -76,19 +79,24 @@ NeRerunDebug::NeRerunDebug(const std::string& name) : name_(name),
 
 void NeRerunDebug::DebugTask()
 {
-  if (!NV_RERUN_REC.IsEnabled())
-    return;
+  bool rerun = false;
+#ifdef NV_ENABLE_RERUN
+  rerun = NV_RERUN_REC.IsEnabled();
+#endif
+  web_.Collect();
 
   // 画图 + 内参数发布
   interfaces::NeFrameInput_t msg;
   const auto frame_stamp = NV_CHANNELS.frame_input_sPtr()->GetNewestStamp();
   // 先检查通道时间，避免未更新时仍深拷贝整张图像；读取后再次检查实际帧。
-  if (frame_stamp && IsNewStamp(*frame_stamp, last_frame_stamp_) &&
+  if (frame_stamp && (rerun || web_.WantsFrame(*frame_stamp)) &&
+      IsNewStamp(*frame_stamp, last_frame_stamp_) &&
       NV_CHANNELS.frame_input_sPtr()->Receive(msg) && !msg.frame.Empty() &&
       IsNewStamp(msg.cap_stamp, last_frame_stamp_))
   {
     // 等待第一次有效图像接收到后，根据实际情况发布一次相机和图像参数
-    if (!run_once_flag_)
+#ifdef NV_ENABLE_RERUN
+    if (rerun && !run_once_flag_)
     {
       try
       {
@@ -117,10 +125,57 @@ void NeRerunDebug::DebugTask()
       }
     }
 
-    NV_RERUN_REC.LogCvMat(name_ + NVD_CAMERA_FRAME_P, msg.frame, jpeg_quality_, msg.cap_stamp);
+#endif
+    const bool                 stream = web_.WantsFrame(msg.cap_stamp);
+    try
+    {
+      const cv::Mat& image = msg.frame;
+      const double   web_scale = stream ? web_.Scale() : 1.0;
+      if (stream)
+      {
+        cv::Mat                    scaled;
+        const cv::Mat&             src = web_scale < 0.999 ? scaled : image;
+        if (web_scale < 0.999)
+          cv::resize(image, scaled, cv::Size(), web_scale, web_scale, cv::INTER_LINEAR);
+        std::vector<unsigned char> web_jpeg;
+        if (cv::imencode(".jpg",
+                         src,
+                         web_jpeg,
+                         {cv::IMWRITE_JPEG_QUALITY, web_.Quality()}))
+        {
+          web_.Frame(msg.cap_stamp, web_jpeg);
+#ifdef NV_ENABLE_RERUN
+          if (rerun && web_scale >= 0.999)
+            NV_RERUN_REC.LogJpeg(
+                name_ + NVD_CAMERA_FRAME_P, std::move(web_jpeg), msg.cap_stamp);
+#endif
+        }
+      }
+#ifdef NV_ENABLE_RERUN
+      if (rerun && (!stream || web_scale < 0.999))
+      {
+        std::vector<unsigned char> rerun_jpeg;
+        if (cv::imencode(".jpg",
+                         image,
+                         rerun_jpeg,
+                         {cv::IMWRITE_JPEG_QUALITY, jpeg_quality_}))
+        {
+          NV_RERUN_REC.LogJpeg(
+              name_ + NVD_CAMERA_FRAME_P, std::move(rerun_jpeg), msg.cap_stamp);
+        }
+      }
+#endif
+    }
+    catch (const cv::Exception& error)
+    {
+      NV_WARN("JPEG encoding failed: {}", error.what());
+    }
     last_frame_stamp_ = msg.cap_stamp;
   }
 
+#ifdef NV_ENABLE_RERUN
+  if (!rerun)
+    return;
   // 记录 IMU 欧拉角，沿用规划器的转换约定和弧度单位。
   interfaces::NeImuData_t imu_angles;
   if (NV_CHANNELS.imu_data_sPtr()->Receive(imu_angles) &&
@@ -166,7 +221,7 @@ void NeRerunDebug::DebugTask()
     NV_RERUN_REC.LogTF(name_ + NVD_IMU_P,
                        NVD_GIMBAL_N,
                        armors_3d.imu_data.quat,
-                       armors_3d.imu_data.SmallYawOriginOffset(),
+                       Eigen::Vector3d(0, 0, 0),
                        armors_3d.cap_stamp);
     NV_RERUN_REC.LogTF(name_ + NVD_GIMBAL_P,
                        NVD_CAMERA_N,
@@ -515,6 +570,7 @@ void NeRerunDebug::DebugTask()
                              markdown.str(),
                              imu_data.receive_stamp);
   }
+#endif
 }
 
 } // namespace ne_vision

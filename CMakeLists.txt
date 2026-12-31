@@ -58,6 +58,7 @@ option(DRIVER_ENABLE_NE_HIK_DRIVER "Enable Hikvision camera driver (requires MVS
 
 option(ADAPTER_ENABLE_NE_VISION_GD "Enable Godot Extension adapter" OFF)
 option(ADAPTER_ENABLE_NE_VISION_REALITY "Enable Reality hardware adapter" OFF)
+option(NV_ENABLE_RERUN "Enable Rerun debug backend" ON)
 
 #####################################
 # Enable CUDA If it can be compiled #
@@ -140,3 +141,7 @@ if(NE_VISION_DETECTOR_BACKEND STREQUAL "ne_detector_adl_trt")
     install(FILES ne_vision/backends/src/ne_detector_adl_trt/cmake/FindTensorRT.cmake
             DESTINATION "${config_dir}")
 endif()
+
+# 按需构建无硬件的网页调试协议测试程序。
+add_executable(nv_web_probe EXCLUDE_FROM_ALL web/tests/producer.cpp)
+target_link_libraries(nv_web_probe PRIVATE ne_vision)

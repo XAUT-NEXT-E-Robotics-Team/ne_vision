@@ -36,8 +36,10 @@ cmake --build --preset local-configured
 # Run the exact cmake --install command printed by the wizard.
 ```
 
-Each combination uses `build/configured/<combination>` and `install/configured/<combination>`.
-The compilation database is inside that build directory. Existing `build/` presets remain usable.
+Each combination uses `build/configured/<combination>` and installs directly into `install/`.
+The wizard and its build command publish the active compilation database to
+`build/clangd/compile_commands.json` for clangd, including ROS 2 commands when available.
+Existing `build/` presets remain usable.
 Symlink/copy applies to resources; binaries keep their normal installation rules.
 Real vehicle selection enables both serial and Hikvision drivers and uses `/opt/MVS`.
 The wizard follows existing presets by using Clang and Ninja; required SDKs and libraries

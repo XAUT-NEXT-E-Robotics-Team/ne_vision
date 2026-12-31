@@ -38,6 +38,11 @@ STEPS = [
      "choices": [("symlink", "Symlink (resources stay linked to the source tree)", {"USE_SYMLINK_INSTALL": "ON"}),
                  ("copy", "Copy (independent resource files)", {"USE_SYMLINK_INSTALL": "OFF"})],
      "default": ["symlink"]},
+    {"key": "rerun", "title": "Rerun debug backend (requires network download on first build)", "multi": False,
+     "choices": [
+         ("no-rerun", "Disabled (offline build, Web debugger only)", {"NV_ENABLE_RERUN": "OFF"}),
+         ("rerun", "Enabled (downloads Rerun C++ SDK)", {"NV_ENABLE_RERUN": "ON"})],
+     "default": ["no-rerun"]},
 ]
 
 
@@ -158,6 +163,7 @@ def print_summary(values):
 
 
 def make_presets(values):
+    values = defaults(values)
     cache = {"CMAKE_C_COMPILER": "clang", "CMAKE_CXX_COMPILER": "clang++",
              "CMAKE_EXPORT_COMPILE_COMMANDS": "ON", "CMAKE_POSITION_INDEPENDENT_CODE": "ON",
              "MVS_SDK_ROOT": "/opt/MVS"}
@@ -170,8 +176,8 @@ def make_presets(values):
             if key in values[step["key"]]:
                 cache.update(variables)
     profile = "-".join("+".join(sorted(values[s["key"]])) for s in STEPS)
-    # Separate configurations also prevent copy installs from reusing symlink destinations.
-    cache["CMAKE_INSTALL_PREFIX"] = "${sourceDir}/install/configured/" + profile
+    # Always install directly into install/ so external launchers share one stable prefix.
+    cache["CMAKE_INSTALL_PREFIX"] = "${sourceDir}/install"
     configure = {"name": PRESET, "displayName": "Local wizard configuration", "generator": "Ninja",
                  "binaryDir": "${sourceDir}/build/configured/" + profile, "cacheVariables": cache,
                  "vendor": {OWNER: {"selections": values}}}
@@ -188,12 +194,16 @@ def save_presets(path, document, values):
         if old is not None and OWNER not in old.get("vendor", {}):
             raise ValueError(f"Preset '{PRESET}' already exists and is not owned by this tool.")
         entries[:] = [p for p in entries if p["name"] != PRESET] + [preset]
+    write_json_atomically(path, result)
+
+
+def write_json_atomically(path, document):
     # Replace only after the complete file has been written successfully.
     name = None
     try:
         with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as stream:
             name = stream.name
-            json.dump(result, stream, indent=2)
+            json.dump(document, stream, indent=2)
             stream.write("\n")
         os.replace(name, path)
     finally:
@@ -225,9 +235,8 @@ def load_saved_preset(path):
         raise ValueError(f"Preset '{PRESET}' is not owned by {OWNER}.")
     values = defaults(vendor.get("selections", {}))
     cache = preset.get("cacheVariables", {})
-    if ("ros2" in values["targets"] and preset["binaryDir"] == "${sourceDir}/build"
-            and cache.get("CMAKE_INSTALL_PREFIX") == "${sourceDir}/install"):
-        # 将旧版共用目录的 ROS 2 preset 迁移到当前选择对应的目录。
+    if cache.get("CMAKE_INSTALL_PREFIX", "").startswith("${sourceDir}/install/configured/"):
+        # 将旧版 install/configured/<profile> preset 迁移回统一的 install/ 目录。
         save_presets(path, document, values)
         preset, _ = make_presets(values)
         cache = preset["cacheVariables"]
@@ -237,31 +246,66 @@ def load_saved_preset(path):
     return {"values": values, "binary_dir": binary_dir, "install_dir": install_dir, "build_type": build_type}
 
 
+def publish_compile_commands(cfg):
+    binary_dir = cfg["binary_dir"]
+    core_database = binary_dir / "compile_commands.json"
+    if not core_database.is_file():
+        return
+
+    destination = ROOT / "build" / "clangd" / "compile_commands.json"
+    try:
+        commands = json.loads(core_database.read_text())
+        ros2_database = binary_dir / "ros2" / "compile_commands.json"
+        if "ros2" in cfg["values"]["targets"] and ros2_database.is_file():
+            commands.extend(json.loads(ros2_database.read_text()))
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        write_json_atomically(destination, commands)
+    except (OSError, ValueError) as exc:
+        print(f"Warning: could not update the clangd compilation database: {exc}", file=sys.stderr)
+
+
 def run_step(cmd, **kwargs):
     label = cmd if isinstance(cmd, str) else " ".join(shlex.quote(str(c)) for c in cmd)
     print(f"+ {label}", flush=True)
     return subprocess.run(cmd, cwd=ROOT, **kwargs).returncode
 
 
-def run_ros2_colcon(binary_dir, install_dir, build_type, install_mode, jobs=None):
+def ros2_install_prefix_mismatch(ros2_build_dir, install_dir):
+    if not ros2_build_dir.is_dir():
+        return False
+    expected = str(install_dir)
+    for cache_file in ros2_build_dir.glob("*/CMakeCache.txt"):
+        for line in cache_file.read_text(errors="ignore").splitlines():
+            if line.startswith("CMAKE_INSTALL_PREFIX:"):
+                if line.split("=", 1)[1].strip() != expected:
+                    return True
+                break
+    return False
+
+
+def run_ros2_colcon(binary_dir, install_dir, build_type, install_mode, jobs=None, reconfigure=False):
     # 使用 ROS 2 环境并以 --merge-install 合并安装到目标 install 目录。
     ros_distro = os.environ.get("ROS_DISTRO", "jazzy")
     ros_setup = Path(f"/opt/ros/{ros_distro}/setup.bash")
     if not ros_setup.exists():
         raise ValueError(f"ROS 2 setup script not found: {ros_setup}")
+    ros2_build_dir = binary_dir / "ros2"
     colcon_cmd = [
         "colcon", "build", "--merge-install",
-        "--build-base", str(binary_dir / "ros2"),
+        "--build-base", str(ros2_build_dir),
         "--install-base", str(install_dir),
         "--base-paths", ROS2_BASE_PATH,
     ]
     if install_mode == "symlink":
         colcon_cmd.append("--symlink-install")
+    if reconfigure or ros2_install_prefix_mismatch(ros2_build_dir, install_dir):
+        colcon_cmd.append("--cmake-force-configure")
     if jobs is not None:
         colcon_cmd.extend(["--parallel-workers", str(jobs)])
     colcon_cmd.extend([
         "--cmake-args",
         f"-DCMAKE_BUILD_TYPE={build_type}",
+        f"-DCMAKE_INSTALL_PREFIX={install_dir}",
         "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
     ])
     env = os.environ.copy()
@@ -287,10 +331,12 @@ def run_build(path, jobs=None, reconfigure=False):
         rc = run_step(["cmake", "--preset", PRESET])
         if rc:
             return rc
+        publish_compile_commands(cfg)
     build_cmd = ["cmake", "--build", "--preset", PRESET]
     if jobs is not None:
         build_cmd.extend(["--parallel", str(jobs)])
     rc = run_step(build_cmd)
+    publish_compile_commands(cfg)
     if rc:
         return rc
     if "ros2" in values["targets"]:
@@ -298,9 +344,12 @@ def run_build(path, jobs=None, reconfigure=False):
         rc = run_step(["cmake", "--install", str(binary_dir)])
         if rc:
             return rc
-        rc = run_ros2_colcon(binary_dir, install_dir, cfg["build_type"], values["install"][0], jobs=jobs)
+        rc = run_ros2_colcon(
+            binary_dir, install_dir, cfg["build_type"], values["install"][0], jobs=jobs, reconfigure=reconfigure
+        )
         if rc:
             return rc
+        publish_compile_commands(cfg)
         print(f"\nBuild complete (including ROS 2 merged into {install_dir}).")
         print(f"Load environment with:\n  source {shlex.quote(str(install_dir / 'setup.zsh'))}  # zsh")
         print(f"  source {shlex.quote(str(install_dir / 'setup.bash'))}  # Bash")
@@ -324,6 +373,7 @@ def run_install(path, jobs=None):
         rc = run_ros2_colcon(binary_dir, install_dir, cfg["build_type"], values["install"][0], jobs=jobs)
         if rc:
             return rc
+        publish_compile_commands(cfg)
         print(f"\nInstall complete: {install_dir}")
         print(f"Load environment with:\n  source {shlex.quote(str(install_dir / 'setup.zsh'))}  # zsh")
         print(f"  source {shlex.quote(str(install_dir / 'setup.bash'))}  # Bash")
@@ -388,6 +438,7 @@ def main():
             rc = run_step(["cmake", "--preset", PRESET])
             if rc:
                 return rc
+            publish_compile_commands(load_saved_preset(path))
         print("\nNext steps from the project root:")
         print("  ./configure.py build")
         print("  ./configure.py install")

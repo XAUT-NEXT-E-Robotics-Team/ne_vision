@@ -9,7 +9,7 @@ ne_vision_ros2:
       width: 1440
       height: 1080
       exposure_us: 8000.0
-      gain_db: 10.0
+      gain_db: 16.0
       rotate_180: true
       watchdog_ms: 500
       retry_interval_ms: 500
@@ -32,11 +32,11 @@ ne_vision_ros2:
           init_alpha: 0.2
           var_a_min: 0.01
           var_a_max: 100.0
-          var_beta_min: 0.0001
+          var_beta_min: 0.01
           var_beta_max: 50.0
           q_scale_rate: 0.3
-          var_z: 0.0001
-          var_R: 0.00000001
+          var_z: 0.001
+          var_R: 0.0000001
           omega_dead_band: 0.3
           max_divergence_count: 5
           max_R: 0.6
@@ -63,6 +63,15 @@ ne_vision_ros2:
       type: "online"  # online 或 file
       path: "rerun+http://127.0.0.1:9876/proxy"
       name: "nv"
+
+    # 网页调试器推送（独立守护进程监听 :9527）
+    web_debug:
+      enable: true
+      socket_path: "/tmp/ne_vision_debug.sock"
+      jpeg_quality: 35
+      image_scale: 0.5
+      max_fps: 30
+      name: "ne_vision_ros2"
 
     # 相机内参、畸变与云台外参
     hardware:

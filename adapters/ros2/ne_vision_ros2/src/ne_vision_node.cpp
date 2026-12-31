@@ -215,7 +215,7 @@ private:
   YAML::Node buildAutoAimYaml(const std::string& share_dir)
   {
     const std::vector<std::string> prefixes = {
-        "auto_aim", "rerun_debug", "hardware", "rm"};
+        "auto_aim", "rerun_debug", "web_debug", "hardware", "rm"};
     const auto listed = list_parameters(prefixes, 0);
     YAML::Node root(YAML::NodeType::Map);
     for (const auto& name : listed.names)

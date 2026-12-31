@@ -33,6 +33,8 @@
 // 串口回环性能测试：接收cmd=0x01，立即回环发送cmd=0x02
 
 #include <atomic>
+#include <cstdlib>
+#include <csignal>
 #include <chrono>
 #include <cmath>
 #include <thread>
@@ -69,6 +71,12 @@ void GenerateVirtualSerialData(ne_vision::NeAutoAim* auto_aim)
                           0.0, SIM_GIMBAL_PITCH, SIM_GIMBAL_YAW));
 }
 
+namespace
+{
+volatile std::sig_atomic_t stopping = 0;
+void                       requestStop(int) { stopping = 1; }
+} // namespace
+
 int main()
 {
   using namespace ne_vision;
@@ -83,6 +91,13 @@ int main()
 
   auto hardware_config_path =
       exe_dir + "/../share/ne_vision_reality/config/hardware.yaml";
+
+  if (auto path = std::getenv("NV_CONFIG_PATH"))
+    config_path = path;
+  if (auto path = std::getenv("NV_HARDWARE_PATH"))
+    hardware_config_path = path;
+  std::signal(SIGINT, requestStop);
+  std::signal(SIGTERM, requestStop);
 
   const auto share_dir = std::filesystem::path(exe_dir).parent_path() / "share";
   const auto config_node =
@@ -264,7 +279,9 @@ int main()
   else
     virtual_gimbal_task.Start();
   auto_aim.Start(config_node);
-  auto_aim.Spin();
+  // 信号处理器只置位，主线程负责按原有顺序停止各模块。
+  while (auto_aim.IsRunning() && !stopping)
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
 
   // 停止
   if (!use_sim_serial)

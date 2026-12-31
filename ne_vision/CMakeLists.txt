@@ -50,7 +50,10 @@ find_package(Eigen3 REQUIRED)
 
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
-file(GLOB_RECURSE NE_VISION_SOURCES src/*.cpp src/*.c)
+file(GLOB_RECURSE NE_VISION_SOURCES CONFIGURE_DEPENDS src/*.cpp src/*.c)
+if(NOT NV_ENABLE_RERUN)
+    list(FILTER NE_VISION_SOURCES EXCLUDE REGEX "ne_rerun_toolkit.cpp$")
+endif()
 file(GLOB_RECURSE NE_VISION_HEADERS include/*.h include/*.hpp)
 
 foreach(source_file ${NE_VISION_SOURCES})
@@ -77,25 +80,33 @@ target_compile_features(${PROJECT_NAME} PUBLIC cxx_std_20)
 set(YAML_CPP_INSTALL ON)
 add_subdirectory(3rds/yaml-cpp)
 
-# 强依赖RERUN
-message(STATUS "[ne_vision] Rerun debug is enabled.
-    Rerun SDK will be integrated for enhanced debugging capabilities.")
-message(STATUS "[ne_vision] Please wait for download.")
-if(POLICY CMP0135)
-    cmake_policy(SET CMP0135 NEW)
+find_package(nlohmann_json 3.7 QUIET)
+if(nlohmann_json_FOUND)
+    target_link_libraries(${PROJECT_NAME} PRIVATE nlohmann_json::nlohmann_json)
+else()
+    target_include_directories(${PROJECT_NAME} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/3rds")
 endif()
-include(FetchContent)
-FetchContent_Declare(
-    rerun_sdk
-    URL
-    https://github.com/rerun-io/rerun/releases/latest/download/rerun_cpp_sdk.zip)
+if(NV_ENABLE_RERUN)
+    target_compile_definitions(${PROJECT_NAME} PRIVATE NV_ENABLE_RERUN=1)
+    message(STATUS "[ne_vision] Rerun debug is enabled.
+        Rerun SDK will be integrated for enhanced debugging capabilities.")
+    message(STATUS "[ne_vision] Please wait for download.")
+    if(POLICY CMP0135)
+        cmake_policy(SET CMP0135 NEW)
+    endif()
+    include(FetchContent)
+    FetchContent_Declare(
+        rerun_sdk
+        URL
+        https://github.com/rerun-io/rerun/releases/latest/download/rerun_cpp_sdk.zip)
 
-# Ensure rerun_sdk is built with -fPIC
-# so it can be linked into our shared library
-set(CMAKE_POSITION_INDEPENDENT_CODE ON)
-set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
-FetchContent_MakeAvailable(rerun_sdk)
-target_link_libraries(${PROJECT_NAME} PUBLIC rerun_sdk)
+    # Ensure rerun_sdk is built with -fPIC
+    # so it can be linked into our shared library
+    set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+    set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
+    FetchContent_MakeAvailable(rerun_sdk)
+    target_link_libraries(${PROJECT_NAME} PUBLIC rerun_sdk)
+endif()
 
 target_link_libraries(
     ${PROJECT_NAME}

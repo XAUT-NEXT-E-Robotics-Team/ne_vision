@@ -38,6 +38,7 @@
 #include <string>
 #include <chrono>
 #include <optional>
+#include "ne_web_debug.hpp"
 
 namespace ne_vision
 {
@@ -51,8 +52,11 @@ public:
   std::string GetName() const { return name_; }
 
   void DebugTask();
+  bool StartWeb() { return web_.Start(); }
+  void StopWeb() { web_.Stop(); }
 
 private:
+  NeWebDebug web_;
   std::string name_;
   int         jpeg_quality_;
   bool        run_once_flag_ = false;

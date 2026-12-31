@@ -1,6 +1,6 @@
 ne_serial_ros2:
   ros__parameters:
-    serial_port: "/dev/ttyACM0"
+    serial_port: "/dev/serial/by-id/usb-STMicroelectronics_STM32_Virtual_ComPort_306B358A3034-if00"
     baud_rate: 921600
     use_sim_serial: false
     enable_nav_protocol: true    # 启用导航协议（TX 0x04 已就绪，RX 0x03 占位）

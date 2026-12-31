@@ -60,7 +60,7 @@ auto_aim:
 # rerun可视化调试相关
 rerun_debug:
   jpeg_quality: 50 # Rerun 图像日志的 JPEG 质量，范围 0～100
-  enable: true
+  enable: false
   type: "online" # 可选：online or file
   path: "127.0.0.1:9876/proxy" # online模式下的rerun server地址，file模式下的rerun文件路径
   name: "nv" # rerun可视化调试的根节点名称
@@ -113,3 +113,11 @@ rm:
     outpost:
       width: 0.135
       height: 0.055
+
+web_debug:
+  enable: true
+  socket_path: "/tmp/ne_vision_debug.sock"
+  jpeg_quality: 35
+  image_scale: 0.5
+  max_fps: 30
+  name: "ne_vision_gd"

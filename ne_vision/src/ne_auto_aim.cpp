@@ -37,7 +37,9 @@
 #include <mutex>
 
 #include "ne_vision/ne_auto_aim.hpp"
+#ifdef NV_ENABLE_RERUN
 #include "ne_vision/debug/ne_rerun_toolkit.hpp"
+#endif
 #include "ne_vision/interfaces/ne_frame_input.hpp"
 #include "ne_vision/interfaces/ne_gimbal_control_ref.hpp"
 #include "ne_vision/ne_channals.hpp"
@@ -161,7 +163,9 @@ void NeAutoAim::Start(const YAML::Node& config)
       imu_later_time_);
 
   // 是否启用debug，如果启用则开启调试线程
-  if (NV_PARAM["rerun_debug"]["enable"].as<bool>())
+  bool debug = task_objs_.rerun_debug_sPtr_->StartWeb();
+#ifdef NV_ENABLE_RERUN
+  if (NV_PARAM["rerun_debug"]["enable"].as<bool>(false))
   {
     std::string type = NV_PARAM["rerun_debug"]["type"].as<std::string>();
     std::string path = NV_PARAM["rerun_debug"]["path"].as<std::string>();
@@ -174,8 +178,11 @@ void NeAutoAim::Start(const YAML::Node& config)
     else
       NV_WARN("Unknown rerun_debug type: {}, defaulting to online", type);
 
-    tasks_.rerun_debug_uPtr_->Start();
+    debug = true;
   }
+#endif
+  if (debug)
+    tasks_.rerun_debug_uPtr_->Start();
 
   tasks_.detector_uPtr_->Start();
   tasks_.tracker_2d_uPtr_->Start();
@@ -202,6 +209,7 @@ void NeAutoAim::Stop()
   stopTask(tasks_.tracker_3d_uPtr_);
   stopTask(tasks_.ne_planner_uPtr_);
   stopTask(tasks_.rerun_debug_uPtr_);
+  task_objs_.rerun_debug_sPtr_->StopWeb();
   stopTask(tasks_.gimbal_result_uPtr_);
 
   stop_cv_.notify_all();
@@ -312,7 +320,7 @@ void NeAutoAim::setupTasks()
   tasks_.rerun_debug_uPtr_ =
       std::make_unique<NeTask>(task_objs_.rerun_debug_sPtr_->GetName(),
                                NeTaskType_e::WAIT_FOR_INTERVAL,
-                               20ms,
+                               16ms,
                                task_objs_.rerun_debug_sPtr_.get(),
                                &NeRerunDebug::DebugTask);
 

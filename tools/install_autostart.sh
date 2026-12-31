@@ -44,6 +44,12 @@ unit_path() {
     printf '"%s"' "$path"
 }
 
+# 同一设备只能由一个服务管理视觉进程。
+home_dir=$(getent passwd "$run_user" | cut -d: -f6)
+if [[ -L "$home_dir/.config/systemd/user/default.target.wants/ne-vision-web.service" ]] ||
+   systemctl --user --machine="$run_user@.host" is-active --quiet ne-vision-web.service 2>/dev/null; then
+    die "Stop and disable the user service ne-vision-web.service first."
+fi
 service=ne-vision-reality.service
 unit_dir=/etc/systemd/system
 tmp_unit=$(mktemp "$unit_dir/.$service.XXXXXX")

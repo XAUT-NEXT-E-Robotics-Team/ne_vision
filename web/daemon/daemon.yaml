@@ -1,0 +1,21 @@
+host: 0.0.0.0
+port: 9527
+auth_enabled: false
+socket_path: /tmp/ne_vision_debug.sock
+auto_start_vision: false
+auto_restart: false
+log_file: ""  # 留空仅保留日志环形缓冲区
+adapter:
+  name: ne_vision_reality
+  executable: install/bin/ne_vision_reality
+  args: []
+  config: install/share/ne_vision_reality/config/config.yaml
+  hardware: install/share/ne_vision_reality/config/hardware.yaml
+  simulation: adapters/ne_vision_gd/config/config_sim.yaml
+recording:
+  policy: limit_total_size
+  max_total_gb: 20.0
+  auto_record_on_start: false
+  max_segment_min: 30
+  max_segment_gb: 2.0
+  save_dir: ~/ne_vision_data

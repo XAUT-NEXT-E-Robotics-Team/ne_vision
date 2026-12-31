@@ -210,13 +210,20 @@ void NeRerunToolkit::LogCvMat(const std::string&                    path,
       NV_WARN("Failed to JPEG-encode image at {}!", path);
       return;
     }
-    rec_uptr_->set_time_duration(timeline_name_, stamp.time_since_epoch());
-    rec_uptr_->log(path, rerun::EncodedImage::from_bytes(std::move(encoded)));
+    LogJpeg(path, std::move(encoded), stamp);
   }
   catch (const cv::Exception& error)
   {
     NV_WARN("Failed to compress image at {}: {}", path, error.what());
   }
+}
+
+void NeRerunToolkit::LogJpeg(const std::string& path, std::vector<unsigned char> encoded,
+                             std::chrono::steady_clock::time_point stamp)
+{
+  if (!IsEnabled()) return;
+  rec_uptr_->set_time_duration(timeline_name_, stamp.time_since_epoch());
+  rec_uptr_->log(path, rerun::EncodedImage::from_bytes(std::move(encoded)));
 }
 
 void NeRerunToolkit::LogLines2D(

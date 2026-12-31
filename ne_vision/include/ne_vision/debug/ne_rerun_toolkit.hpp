@@ -124,6 +124,8 @@ public:
 
   // 支持 CV_8UC1/3/4 和非连续 ROI；保持原始宽高，
   // JPEG 质量 = quality，丢弃透明度。
+  void LogJpeg(const std::string& path, std::vector<unsigned char> encoded,
+               std::chrono::steady_clock::time_point stamp);
   void LogCvMat(const std::string&                    path,
                 const cv::Mat&                        mat,
                 const int                             quality = 95,

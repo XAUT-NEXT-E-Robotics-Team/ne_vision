@@ -171,6 +171,8 @@ void NePlanner::Plan()
   // 创建消息，并填写最基本的内容
   interfaces::NeGimbalControlRef_t gimbal_control_ref_o;
   gimbal_control_ref_o.cap_stamp = aim_state_i.cap_stamp;
+  // 提前退出时也保留无效参考的生成时刻；正常路径仍使用原来的 this_op_stamp。
+  gimbal_control_ref_o.control_stamp = std::chrono::steady_clock::now();
   gimbal_control_ref_o.valid = false;
   gimbal_control_ref_o.armor_id = "NULL";
 
